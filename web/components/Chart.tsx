@@ -504,6 +504,9 @@ interface Props {
   onCancelPriceAlert?: (price: number) => void;
   /** Fired when an alert level is touched; parent plays TTS and removes the alert. */
   onAlertTriggered?: (id: string, speechText: string) => void;
+  /** Focus mode (only passed to chart3 / 1h): routes top-bar TF changes to this chart alone. */
+  isFocused?: boolean;
+  onToggleFocus?: () => void;
 }
 
 export default function Chart({
@@ -545,6 +548,8 @@ export default function Chart({
   onSetPriceAlert,
   onCancelPriceAlert,
   onAlertTriggered,
+  isFocused = false,
+  onToggleFocus,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -554,6 +559,10 @@ export default function Chart({
   onChartDoubleClickRef.current = onChartDoubleClick;
   const isMaximizedRef = useRef(isMaximized);
   isMaximizedRef.current = isMaximized;
+  const isFocusedRef = useRef(isFocused);
+  isFocusedRef.current = isFocused;
+  const onToggleFocusRef = useRef(onToggleFocus);
+  onToggleFocusRef.current = onToggleFocus;
   const siblingScalesRef = useRef(siblingScales);
   siblingScalesRef.current = siblingScales;
   const registerTimeScaleRef = useRef(registerTimeScale);
@@ -1770,6 +1779,11 @@ export default function Chart({
     containerRef.current?.addEventListener("pointerdown", onPriceScalePointerDown);
 
     const syncLinkedCrosshair: LinkedCrosshairSync = (time) => {
+      // If this chart is currently hidden (display: none), clear stuck hover flag and skip
+      if (!el || el.clientWidth === 0 || el.clientHeight === 0) {
+        pointerInsideChartRef.current = false;
+        return;
+      }
       // Never overwrite the chart the user is actively hovering inside
       if (time != null && pointerInsideChartRef.current) return;
       const generation = ++linkedCrosshairGenerationRef.current;
@@ -1984,6 +1998,10 @@ export default function Chart({
       if (!chartRef.current) return;
       const w = el?.clientWidth ?? 0;
       const h = el?.clientHeight ?? 0;
+      // Browsers don't fire pointerleave when an element becomes display: none
+      if (w === 0 || h === 0) {
+        pointerInsideChartRef.current = false;
+      }
       if (!initialViewApplied && w > 40 && h > 40 && cacheRef.current.length > 0) {
         applyDefaultView();
         initialViewApplied = true;
@@ -2341,7 +2359,7 @@ export default function Chart({
       {/* Header: [symbol] [Level] [right-col: (EMA·Delta·OHLC) / (HTF row)] */}
       <div className="cell-header">
         <span className="symbol">
-          {symbol} · {formatTfLabel(interval)} · Binance{heikin ? " · Heikin Ashi" : ""}
+          {isFocused ? " 🔒" : ""} {symbol} · {formatTfLabel(interval)} · Binance{heikin ? " · Heikin Ashi" : ""}
         </span>
         <div className="cell-header-controls">
           {/* Level sits alone so it stays vertically centred regardless of whether row2 exists */}
@@ -2449,6 +2467,21 @@ export default function Chart({
             </svg>
             Reset Price Scale
           </button>
+          {onToggleFocusRef.current && (
+            <button
+              className="context-menu-item"
+              onClick={() => {
+                onToggleFocusRef.current?.();
+                setContextMenu(null);
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              {isFocusedRef.current ? "Release this Chart" : "Focus this Chart"}
+            </button>
+          )}
           {/* EMA Alert */}
           {contextMenu.emaContext && (onSetEmaAlertRef.current || onCancelEmaAlertRef.current) && (
             <button

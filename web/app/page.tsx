@@ -259,14 +259,31 @@ export default function Page() {
   const maximizedChartRef = useRef(maximizedChart);
   maximizedChartRef.current = maximizedChart;
 
-  // 2-layout mode: the synchro HA chart expands to cover the other HA slot
-  const [twoPanelMode, setTwoPanelMode] = useState(chartConfig.defaultLayout.twoPanelDefault);
-
   const mainSyncs = Boolean(chartConfig.charts.chart1.synchro);
   const haTopSyncs = Boolean(chartConfig.charts.chart2.synchro);
   const haBottomSyncs = Boolean(chartConfig.charts.chart3.synchro);
-  const expandedHaId: "ha-top" | "ha-bottom" =
+  const defaultExpandedHa: "ha-top" | "ha-bottom" =
     haTopSyncs ? "ha-top" : haBottomSyncs ? "ha-bottom" : "ha-top";
+
+  // 2-layout mode: null = 3-layout, "ha-top" = chart2 expanded, "ha-bottom" = chart3 expanded
+  const [expandedHaChart, setExpandedHaChart] = useState<"ha-top" | "ha-bottom" | null>(
+    chartConfig.defaultLayout.twoPanelDefault ? defaultExpandedHa : null,
+  );
+  const expandedHaChartRef = useRef(expandedHaChart);
+  expandedHaChartRef.current = expandedHaChart;
+
+  // Focus mode on chart3 (1h): routes top-bar TF changes solely to chart3
+  const [focusedChart3, setFocusedChart3] = useState(false);
+  const [chart3Timeframe, setChart3Timeframe] = useState<string | null>(null);
+  const handleToggleFocusChart3 = useCallback(() => {
+    setFocusedChart3((prev) => {
+      const next = !prev;
+      // Both focusing and releasing reset timeframes cleanly (release returns all to 1h / 15m / 5m)
+      setChart3Timeframe(null);
+      setSelectedTimeframe(null);
+      return next;
+    });
+  }, []);
 
   const rawScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
   const haTopScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
@@ -310,6 +327,10 @@ export default function Page() {
   };
 
   const handleTimeframeChange = (tf: string | null) => {
+    if (focusedChart3) {
+      setChart3Timeframe(tf);
+      return;
+    }
     linkedTimeScales.current = [];
     linkedCrosshairSync.current = { raw: null, heikin: null, "heikin-bottom": null };
     // Reset HTF EMA chips to off whenever the timeframe changes.
@@ -337,7 +358,7 @@ export default function Page() {
       window.dispatchEvent(new Event("resize"));
     }, 40);
     return () => clearTimeout(timer);
-  }, [twoPanelMode]);
+  }, [expandedHaChart]);
 
   // handleToggleMaximize kept for compatibility (no longer called from buttons, but harmless)
   const handleToggleMaximize = (chartId: "main" | "ha-top" | "ha-bottom") => {
@@ -358,17 +379,17 @@ export default function Page() {
 
   const handleChartDoubleClick = (chartId: "main" | "ha-top" | "ha-bottom") => {
     if (chartId === "main") {
-      // main: toggle side-by-side layout
-      toggleLayout();
+      if (expandedHaChartRef.current !== null) {
+        // In 2-layout mode: double-clicking main switches back to 3-layout instead of mirroring
+        setExpandedHaChart(null);
+      } else {
+        // In 3-layout mode: toggle side-by-side mirroring
+        toggleLayout();
+      }
       return;
     }
-    if (chartId !== expandedHaId) {
-      // Non-synchro HA chart: expand the synchro HA chart to cover this slot (collapse back to 2-layout)
-      setTwoPanelMode(true);
-      return;
-    }
-    // Synchro HA chart: toggle 2-layout <-> 3-layout
-    setTwoPanelMode((prev) => !prev);
+    // Double-clicking ha-top or ha-bottom expands that chart (or collapses back to 3-layout if already expanded)
+    setExpandedHaChart((prev) => (prev === chartId ? null : chartId));
   };
   const [tz, setTz] = useState<TzOffset>(chartConfig.timezone as TzOffset);
   const [switchedLayout, setSwitchedLayout] = useState(chartConfig.charts.chart1.position === "right");
@@ -761,6 +782,8 @@ export default function Page() {
   const haBottomInterval =
     maximizedChart === "ha-bottom"
       ? (singleTimeframe ?? chartConfig.charts.chart3.interval)
+      : focusedChart3
+      ? (chart3Timeframe ?? chartConfig.charts.chart3.interval)
       : haBottomSyncs
       ? (selectedTimeframe ?? chartConfig.charts.chart3.interval)
       : chartConfig.charts.chart3.interval;
@@ -770,6 +793,8 @@ export default function Page() {
   const activeTimeframeInTopBar =
     maximizedChart !== null
       ? (singleTimeframe ?? (maximizedChart === "main" ? rawInterval : maximizedChart === "ha-top" ? topHaInterval : haBottomInterval))
+      : focusedChart3
+      ? chart3Timeframe
       : selectedTimeframe;
 
   const handleTakeScreenshot = useCallback(async () => {
@@ -964,7 +989,7 @@ export default function Page() {
         </div>
         <div
           className={`cell chart-ha-top ${chartConfig.charts.chart2.position === "bottom" ? "pos-bottom" : "pos-top"}${
-            twoPanelMode ? (expandedHaId === "ha-top" ? " expanded-ha" : " collapsed-ha") : ""
+            expandedHaChart === "ha-top" ? " expanded-ha" : expandedHaChart === "ha-bottom" ? " collapsed-ha" : ""
           }`}
         >
           <Chart
@@ -1003,7 +1028,7 @@ export default function Page() {
         </div>
         <div
           className={`cell chart-ha-bottom ${chartConfig.charts.chart3.position === "top" ? "pos-top" : "pos-bottom"}${
-            twoPanelMode ? (expandedHaId === "ha-bottom" ? " expanded-ha" : " collapsed-ha") : ""
+            expandedHaChart === "ha-bottom" ? " expanded-ha" : expandedHaChart === "ha-top" ? " collapsed-ha" : ""
           }`}
         >
           <Chart
@@ -1034,10 +1059,12 @@ export default function Page() {
             onLinkedCrosshair={syncLinkedCrosshair}
             registerResetView={(fn) => { haBottomResetViewRef.current = fn; }}
             onResetView={isSynchronized && haBottomSyncs ? () => resetSyncedSiblings("ha-bottom") : undefined}
-            emaAlerts={selectedTimeframe === null ? alertState.emas.filter((a) => a.chartId === "ha-bottom") : undefined}
-            onSetEmaAlert={selectedTimeframe === null ? (period) => handleSetEmaAlert("ha-bottom", haBottomInterval, period) : undefined}
-            onCancelEmaAlert={selectedTimeframe === null ? (period) => handleCancelEmaAlert("ha-bottom", period) : undefined}
-            onAlertTriggered={selectedTimeframe === null ? handleAlertTriggered : undefined}
+            isFocused={focusedChart3}
+            onToggleFocus={handleToggleFocusChart3}
+            emaAlerts={selectedTimeframe === null && chart3Timeframe === null ? alertState.emas.filter((a) => a.chartId === "ha-bottom") : undefined}
+            onSetEmaAlert={selectedTimeframe === null && chart3Timeframe === null ? (period) => handleSetEmaAlert("ha-bottom", haBottomInterval, period) : undefined}
+            onCancelEmaAlert={selectedTimeframe === null && chart3Timeframe === null ? (period) => handleCancelEmaAlert("ha-bottom", period) : undefined}
+            onAlertTriggered={selectedTimeframe === null && chart3Timeframe === null ? handleAlertTriggered : undefined}
           />
         </div>
       </main>
