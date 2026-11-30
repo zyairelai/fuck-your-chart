@@ -2,7 +2,8 @@
   "symbol": "BTCUSDT",
   "timezone": 8,
   "defaultLayout": {
-    "twoPanelDefault": false
+    "twoPanelDefault": false,
+    "focused": true
   },
   "levels": {
     "weekend": false,

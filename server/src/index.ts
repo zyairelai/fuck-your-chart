@@ -22,9 +22,24 @@ const ALLOWED_INTERVALS = new Set([
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// --- Persistent custom levels (file-backed) ---
+function utcDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+let currentUtcDay = utcDateKey();
+
+// --- Persistent custom levels (file-backed, resets daily at UTC 00:00) ---
 const DATA_DIR = path.resolve(__dirname, "..", "data");
 const LEVELS_FILE = path.join(DATA_DIR, "custom-levels.json");
+
+function parseCustomLevelArray(arr: unknown[]): { price: number; color: "red" | "yellow" | "green" }[] {
+  return arr.filter(
+    (l): l is { price: number; color: "red" | "yellow" | "green" } =>
+      typeof l === "object" && l !== null &&
+      typeof (l as { price?: unknown }).price === "number" &&
+      isCustomLevelColor((l as { color?: unknown }).color),
+  );
+}
 
 function loadCustomLevels(): { price: number; color: "red" | "yellow" | "green" }[] {
   try {
@@ -32,12 +47,16 @@ function loadCustomLevels(): { price: number; color: "red" | "yellow" | "green" 
     const raw = readFileSync(LEVELS_FILE, "utf8");
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.filter(
-        (l): l is { price: number; color: "red" | "yellow" | "green" } =>
-          typeof l === "object" && l !== null &&
-          typeof (l as { price?: unknown }).price === "number" &&
-          isCustomLevelColor((l as { color?: unknown }).color),
-      );
+      return parseCustomLevelArray(parsed);
+    }
+    if (parsed && typeof parsed === "object") {
+      const obj = parsed as { utcDate?: unknown; levels?: unknown };
+      if (obj.utcDate !== currentUtcDay) {
+        return [];
+      }
+      if (Array.isArray(obj.levels)) {
+        return parseCustomLevelArray(obj.levels);
+      }
     }
   } catch {
     // File missing or corrupt — start fresh
@@ -48,7 +67,7 @@ function loadCustomLevels(): { price: number; color: "red" | "yellow" | "green" 
 function saveCustomLevels(levels: { price: number; color: "red" | "yellow" | "green" }[]) {
   try {
     mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(LEVELS_FILE, JSON.stringify(levels, null, 2), "utf8");
+    writeFileSync(LEVELS_FILE, JSON.stringify({ utcDate: currentUtcDay, levels }, null, 2), "utf8");
   } catch (err) {
     console.error("[custom-levels] could not save:", err);
   }
@@ -135,6 +154,14 @@ function loadSettings(): LineToggles {
     mkdirSync(DATA_DIR, { recursive: true });
     const raw = readFileSync(SETTINGS_FILE, "utf8");
     const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && "lineToggles" in parsed) {
+      const obj = parsed as { utcDate?: unknown; lineToggles?: unknown };
+      if (obj.utcDate !== currentUtcDay) {
+        return { ...DEFAULT_LINE_TOGGLES };
+      }
+      const normalized = normalizeLineToggles(obj.lineToggles);
+      if (normalized) return normalized;
+    }
     const normalized = normalizeLineToggles(parsed);
     if (normalized) return normalized;
   } catch {
@@ -146,13 +173,24 @@ function loadSettings(): LineToggles {
 function saveSettings(s: LineToggles) {
   try {
     mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(SETTINGS_FILE, JSON.stringify(s, null, 2), "utf8");
+    writeFileSync(SETTINGS_FILE, JSON.stringify({ utcDate: currentUtcDay, lineToggles: s }, null, 2), "utf8");
   } catch (err) {
     console.error("[settings] could not save:", err);
   }
 }
 
 let lineToggles = loadSettings();
+
+function ensureUtcDayFresh() {
+  const today = utcDateKey();
+  if (today === currentUtcDay) return;
+  currentUtcDay = today;
+  customLevels.length = 0;
+  lineToggles = { ...DEFAULT_LINE_TOGGLES };
+  saveCustomLevels(customLevels);
+  saveSettings(lineToggles);
+  console.log(`[utc-reset] reset customLevels and lineToggles for UTC ${today}`);
+}
 
 const app = express();
 app.use(cors());
@@ -169,10 +207,12 @@ app.get("/api/status", (_req, res) => {
 
 // --- Settings (line toggles) ---
 app.get("/api/settings", (_req, res) => {
+  ensureUtcDayFresh();
   res.json({ lineToggles });
 });
 
 app.put("/api/settings", (req, res) => {
+  ensureUtcDayFresh();
   const normalized = normalizeLineToggles(req.body);
   if (!normalized) {
     res.status(400).json({ error: "body must be a valid LineToggles object" });
@@ -184,10 +224,12 @@ app.put("/api/settings", (req, res) => {
 });
 
 app.get("/api/custom-levels", (_req, res) => {
+  ensureUtcDayFresh();
   res.json({ customLevels });
 });
 
 app.post("/api/custom-levels", (req, res) => {
+  ensureUtcDayFresh();
   const body: unknown = req.body;
   if (!body || typeof body !== "object") {
     res.status(400).json({ error: "price and color are required" });
@@ -212,6 +254,7 @@ app.post("/api/custom-levels", (req, res) => {
 });
 
 app.put("/api/custom-levels", (req, res) => {
+  ensureUtcDayFresh();
   const body: unknown = req.body;
   if (!body || typeof body !== "object") {
     res.status(400).json({ error: "oldPrice and newPrice are required" });
@@ -238,6 +281,7 @@ app.put("/api/custom-levels", (req, res) => {
 });
 
 app.delete("/api/custom-levels", (req, res) => {
+  ensureUtcDayFresh();
   const queryPrice = req.query.price != null ? Number(req.query.price) : undefined;
   const bodyPrice = req.body && typeof req.body === "object" && "price" in req.body
     ? Number((req.body as { price?: unknown }).price)

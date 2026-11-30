@@ -89,6 +89,29 @@ const DEFAULT_TOGGLES: LineToggles = {
 };
 
 const STORAGE_KEY_TOGGLES = "fuck-your-chart:line-toggles:v1";
+const STORAGE_KEY_UTC_DAY = "fuck-your-chart:utc-day:v1";
+
+function utcDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Clear saved custom levels & line toggles when UTC 00:00 rolls over to a new day. */
+function resetLocalIfNewUtcDay(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const today = utcDateKey();
+    const prev = window.localStorage.getItem(STORAGE_KEY_UTC_DAY);
+    if (prev !== today) {
+      window.localStorage.setItem(STORAGE_KEY_UTC_DAY, today);
+      if (prev !== null) {
+        window.localStorage.removeItem(STORAGE_KEY_CUSTOM_LEVELS);
+        window.localStorage.removeItem(STORAGE_KEY_TOGGLES);
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
 
 function getLocalToggles(): LineToggles | null {
   if (typeof window === "undefined") return null;
@@ -275,7 +298,9 @@ export default function Page() {
   expandedHaChartRef.current = expandedHaChart;
 
   // Focus mode on the non-synced HA chart (e.g. 1h): routes top-bar TF changes solely to it
-  const [focusedChart, setFocusedChart] = useState(false);
+  const [focusedChart, setFocusedChart] = useState(
+    Boolean(chartConfig.defaultLayout.focused) && focusableChartId !== null,
+  );
   const [focusedTimeframe, setFocusedTimeframe] = useState<string | null>(null);
   const handleToggleFocus = useCallback(() => {
     setFocusedChart((prev) => {
@@ -707,6 +732,10 @@ export default function Page() {
 
   // Fetch line-toggle settings from backend (or fall back to localStorage)
   const fetchToggles = useCallback(async () => {
+    if (resetLocalIfNewUtcDay()) {
+      setToggles({ ...DEFAULT_TOGGLES });
+      setCustomLevels([]);
+    }
     try {
       const res = await fetch("/api/settings");
       if (res.ok) {
@@ -723,8 +752,13 @@ export default function Page() {
   // Initial load of toggles + background poll for cross-browser sync
   useEffect(() => {
     // Seed from localStorage immediately so there's no flicker before the network round-trip
-    const saved = getLocalToggles();
-    if (saved) setToggles(saved);
+    if (resetLocalIfNewUtcDay()) {
+      setToggles({ ...DEFAULT_TOGGLES });
+      setCustomLevels([]);
+    } else {
+      const saved = getLocalToggles();
+      if (saved) setToggles(saved);
+    }
 
     void fetchToggles();
 
