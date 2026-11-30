@@ -566,6 +566,8 @@ export default function Chart({
   isMaximizedRef.current = isMaximized;
   const isFocusedRef = useRef(isFocused);
   isFocusedRef.current = isFocused;
+  const heikinRef = useRef(heikin);
+  heikinRef.current = heikin;
   const onToggleFocusRef = useRef(onToggleFocus);
   onToggleFocusRef.current = onToggleFocus;
   const siblingScalesRef = useRef(siblingScales);
@@ -752,7 +754,7 @@ export default function Chart({
   }, [emasKey]);
 
   /** Candle series the user actually sees — raw OHLC or Heikin Ashi. */
-  const displayedBars = (raw: Kline[]): Kline[] => (heikin ? toHeikin(raw) : raw);
+  const displayedBars = (raw: Kline[]): Kline[] => (heikinRef.current ? toHeikin(raw) : raw);
 
   /** Binance taker-buy base volume minus the remaining (taker-sell) volume. */
   const candleDelta = (bar: Kline) => 2 * bar.takerBuyVolume - bar.volume;
@@ -1214,7 +1216,7 @@ export default function Chart({
       seedHistory(interval, raw, symbol);
 
       let series: Kline[];
-      if (heikin) {
+      if (heikinRef.current) {
         const built = heikinSeriesAndAnchor(raw);
         series = built.series;
         lastClosedHaRef.current = built.lastClosed;
@@ -1298,7 +1300,7 @@ export default function Chart({
       : 0;
 
     let series: Kline[];
-    if (heikin) {
+    if (heikinRef.current) {
       const built = heikinSeriesAndAnchor(merged);
       series = built.series;
       lastClosedHaRef.current = built.lastClosed;
@@ -2477,7 +2479,6 @@ export default function Chart({
         >
           {activeAlertItems.map((item) => (
             <div key={item.id} className="active-alert-item">
-              <span>🔔 {item.label}</span>
               <button
                 type="button"
                 className="active-alert-remove"
@@ -2489,6 +2490,7 @@ export default function Chart({
               >
                 ×
               </button>
+              <span>🔔 {item.label}</span>
             </div>
           ))}
         </div>

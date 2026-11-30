@@ -675,16 +675,15 @@ body {
   z-index: 12;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   pointer-events: none;
 }
 
 .active-alert-item {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
+  gap: 6px;
   padding: 3px 7px;
   background: rgba(20, 24, 35, 0.85);
   border: 1px solid #2a2e39;

@@ -306,6 +306,13 @@ export default function Page() {
     Boolean(chartConfig.defaultLayout.focused) && focusableChartId !== null,
   );
   const [focusedTimeframe, setFocusedTimeframe] = useState<string | null>(null);
+  const [focusedChartHeikin, setFocusedChartHeikin] = useState(
+    focusableChartId === "ha-top"
+      ? chartConfig.charts.chart2.heikin
+      : focusableChartId === "ha-bottom"
+      ? chartConfig.charts.chart3.heikin
+      : true,
+  );
   const handleToggleFocus = useCallback(() => {
     setFocusedChart((prev) => {
       const next = !prev;
@@ -418,7 +425,12 @@ export default function Page() {
       }
       return;
     }
-    // Double-clicking ha-top or ha-bottom expands that chart (or collapses back to 3-layout if already expanded)
+    if (chartId === focusableChartId) {
+      // Non-synchro chart (1h): double-click toggles Heikin Ashi <-> Raw
+      setFocusedChartHeikin((prev) => !prev);
+      return;
+    }
+    // Synchro HA chart (15m): double-click expands that chart (or collapses back to 3-layout if already expanded)
     setExpandedHaChart((prev) => (prev === chartId ? null : chartId));
   };
   const [tz, setTz] = useState<TzOffset>(chartConfig.timezone as TzOffset);
@@ -740,10 +752,56 @@ export default function Page() {
     };
   }, [customLevelsRequest]);
 
+  const lastZones4hBucketRef = useRef<number>(Math.floor(Date.now() / (4 * 3600 * 1000)));
+
   const onDateChange = useCallback(async (date: string) => {
     setSelectedDate(date);
+    lastZones4hBucketRef.current = Math.floor(Date.now() / (4 * 3600 * 1000));
     const data = await fetchZones(date, symbol);
     setZones(data);
+  }, [symbol]);
+
+  // Auto-refresh zones (including P4HL) 5 seconds after each 4H candle close (00:00:05, 04:00:05, 08:00:05, ...)
+  useEffect(() => {
+    const FOUR_H_MS = 4 * 3600 * 1000;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const refreshZones = async () => {
+      if (cancelled || !selectedDateRef.current) return;
+      lastZones4hBucketRef.current = Math.floor(Date.now() / FOUR_H_MS);
+      const data = await fetchZones(selectedDateRef.current, symbol);
+      if (!cancelled && data) setZones(data);
+    };
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const now = Date.now();
+      const nextTrigger = (Math.floor((now - 5_000) / FOUR_H_MS) + 1) * FOUR_H_MS + 5_000;
+      const delay = Math.max(500, nextTrigger - now);
+      timer = setTimeout(async () => {
+        await refreshZones();
+        scheduleNext();
+      }, delay);
+    };
+
+    scheduleNext();
+
+    const onWake = () => {
+      const bucket = Math.floor(Date.now() / FOUR_H_MS);
+      if (bucket !== lastZones4hBucketRef.current) {
+        void refreshZones();
+      }
+    };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
   }, [symbol]);
 
   // Fetch line-toggle settings from backend (or fall back to localStorage)
@@ -1077,7 +1135,7 @@ export default function Page() {
             key={`ha-top-${symbol}-${topHaInterval}-${isSynchronized && haTopSyncs}`}
             symbol={symbol}
             interval={topHaInterval}
-            heikin={chartConfig.charts.chart2.heikin}
+            heikin={focusableChartId === "ha-top" ? focusedChartHeikin : chartConfig.charts.chart2.heikin}
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart2.emas)}
             allowFootprint={false}
@@ -1118,7 +1176,7 @@ export default function Page() {
             key={`ha-bottom-${symbol}-${haBottomInterval}-${isSynchronized && haBottomSyncs}`}
             symbol={symbol}
             interval={haBottomInterval}
-            heikin={chartConfig.charts.chart3.heikin}
+            heikin={focusableChartId === "ha-bottom" ? focusedChartHeikin : chartConfig.charts.chart3.heikin}
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart3.emas)}
             allowFootprint={false}
