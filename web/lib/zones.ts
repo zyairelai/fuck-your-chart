@@ -66,9 +66,7 @@ export async function fetchZones(dateStr: string, symbol = "BTCUSDT"): Promise<Z
     ]);
 
     const refDow = new Date(todayOpenMs).getUTCDay(); // 0=Sun, 1=Mon, 5=Fri
-    const prevDayOpenSec = refDow === 1
-      ? todayOpenSec - 3 * 86400 // Monday → Friday
-      : todayOpenSec - 86400;
+    const prevDayOpenSec = todayOpenSec - 86400;
     const prevSrc = barAt(daily, prevDayOpenSec);
     const prevDay = prevSrc ? fibRange(prevSrc.high, prevSrc.low) : null;
 
