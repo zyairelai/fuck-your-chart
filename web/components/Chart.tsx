@@ -507,6 +507,8 @@ interface Props {
   /** Focus mode (only passed to chart3 / 1h): routes top-bar TF changes to this chart alone. */
   isFocused?: boolean;
   onToggleFocus?: () => void;
+  /** Optional list of active alerts to display inside this chart's bottom-left (above delta pane). */
+  activeAlertItems?: { id: string; label: string; onCancel: () => void }[];
 }
 
 export default function Chart({
@@ -550,6 +552,7 @@ export default function Chart({
   onAlertTriggered,
   isFocused = false,
   onToggleFocus,
+  activeAlertItems = [],
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -2464,6 +2467,30 @@ export default function Chart({
         </div>
       )}
       <div ref={deltaHoverRef} className="delta-hover-value" aria-hidden="true" />
+      {activeAlertItems.length > 0 && (
+        <div
+          className="active-alerts-overlay"
+          style={{ bottom: allowFootprint && footprintEnabled ? "100px" : "34px" }}
+          aria-label="Active alerts"
+        >
+          {activeAlertItems.map((item) => (
+            <div key={item.id} className="active-alert-item">
+              <span>🔔 {item.label}</span>
+              <button
+                type="button"
+                className="active-alert-remove"
+                title="Cancel alert"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  item.onCancel();
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Right-click context menu */}
       {contextMenu && (

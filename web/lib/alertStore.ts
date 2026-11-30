@@ -6,6 +6,7 @@ export interface EmaAlert {
   id: string;
   kind: "ema";
   chartId: "main" | "ha-top" | "ha-bottom";
+  interval?: string;
   period: number;
   speechText: string;
 }

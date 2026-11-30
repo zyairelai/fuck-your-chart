@@ -276,6 +276,8 @@ function intervalToLabel(interval: string): string {
 export default function Page() {
   const [symbol, setSymbol] = useState(chartConfig.symbol);
   const [selectedDate, setSelectedDate] = useState<string>("");
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
   const [selectedTimeframe, setSelectedTimeframe] = useState<string | null>(null);
   const [maximizedChart, setMaximizedChart] = useState<"main" | "ha-top" | "ha-bottom" | null>(null);
   const [singleTimeframe, setSingleTimeframe] = useState<string | null>(null);
@@ -438,9 +440,9 @@ export default function Page() {
   useEffect(() => { setAlertState(loadAlertState()); }, []);
 
   const handleSetEmaAlert = useCallback((chartId: "main" | "ha-top" | "ha-bottom", interval: string, period: number) => {
-    const id = `${chartId}-ema-${period}`;
+    const id = `${chartId}-${interval}-ema-${period}`;
     const speechText = `${intervalToLabel(interval)} touching ${period} E. M. A.`;
-    const alert: EmaAlert = { id, kind: "ema", chartId, period, speechText };
+    const alert: EmaAlert = { id, kind: "ema", chartId, interval, period, speechText };
     setAlertState((prev) => {
       const emas = prev.emas.filter((a) => a.id !== id);
       const next = { ...prev, emas: [...emas, alert] };
@@ -449,8 +451,20 @@ export default function Page() {
     });
   }, []);
 
-  const handleCancelEmaAlert = useCallback((chartId: "main" | "ha-top" | "ha-bottom", period: number) => {
-    const id = `${chartId}-ema-${period}`;
+  const handleCancelEmaAlert = useCallback((chartId: "main" | "ha-top" | "ha-bottom", interval: string, period: number) => {
+    const id = `${chartId}-${interval}-ema-${period}`;
+    const legacyId = `${chartId}-ema-${period}`;
+    setAlertState((prev) => {
+      const next = {
+        ...prev,
+        emas: prev.emas.filter((a) => a.id !== id && a.id !== legacyId),
+      };
+      saveAlertState(next);
+      return next;
+    });
+  }, []);
+
+  const handleCancelEmaAlertById = useCallback((id: string) => {
     setAlertState((prev) => {
       const next = { ...prev, emas: prev.emas.filter((a) => a.id !== id) };
       saveAlertState(next);
@@ -800,7 +814,12 @@ export default function Page() {
       }).catch(() => {});
       return next;
     });
-  }, []);
+    if (key === "p4hl" && selectedDateRef.current) {
+      void fetchZones(selectedDateRef.current, symbol).then((data) => {
+        if (data) setZones(data);
+      });
+    }
+  }, [symbol]);
 
   const rawInterval =
     maximizedChart === "main"
@@ -833,6 +852,28 @@ export default function Page() {
       : focusedChart && focusableChartId !== null
       ? focusedTimeframe
       : selectedTimeframe;
+
+  const activeAlertItems = [
+    ...alertState.emas.map((a) => {
+      const tf =
+        a.interval ??
+        (a.chartId === "main"
+          ? chartConfig.charts.chart1.interval
+          : a.chartId === "ha-top"
+          ? chartConfig.charts.chart2.interval
+          : chartConfig.charts.chart3.interval);
+      return {
+        id: a.id,
+        label: `${tf} ${a.period} EMA`,
+        onCancel: () => handleCancelEmaAlertById(a.id),
+      };
+    }),
+    ...alertState.prices.map((a) => ({
+      id: a.id,
+      label: a.speechText.replace(/^Price touching\s+/i, ""),
+      onCancel: () => handleCancelPriceAlert(a.price),
+    })),
+  ];
 
   const handleTakeScreenshot = useCallback(async () => {
     const mainEl = document.querySelector<HTMLElement>("main.page");
@@ -1014,14 +1055,15 @@ export default function Page() {
             onLinkedCrosshair={syncLinkedCrosshair}
             registerResetView={(fn) => { rawResetViewRef.current = fn; }}
             onResetView={isSynchronized && mainSyncs ? () => resetSyncedSiblings("main") : undefined}
-            emaAlerts={selectedTimeframe === null ? alertState.emas.filter((a) => a.chartId === "main") : undefined}
-            priceAlerts={selectedTimeframe === null ? alertState.prices : undefined}
-            allowPriceAlerts={selectedTimeframe === null}
-            onSetEmaAlert={selectedTimeframe === null ? (period) => handleSetEmaAlert("main", rawInterval, period) : undefined}
-            onCancelEmaAlert={selectedTimeframe === null ? (period) => handleCancelEmaAlert("main", period) : undefined}
-            onSetPriceAlert={selectedTimeframe === null ? handleSetPriceAlert : undefined}
-            onCancelPriceAlert={selectedTimeframe === null ? handleCancelPriceAlert : undefined}
-            onAlertTriggered={selectedTimeframe === null ? handleAlertTriggered : undefined}
+            emaAlerts={alertState.emas.filter((a) => a.chartId === "main" && (!a.interval || a.interval === rawInterval))}
+            priceAlerts={alertState.prices}
+            allowPriceAlerts={true}
+            onSetEmaAlert={(period) => handleSetEmaAlert("main", rawInterval, period)}
+            onCancelEmaAlert={(period) => handleCancelEmaAlert("main", rawInterval, period)}
+            onSetPriceAlert={handleSetPriceAlert}
+            onCancelPriceAlert={handleCancelPriceAlert}
+            onAlertTriggered={handleAlertTriggered}
+            activeAlertItems={activeAlertItems}
           />
         </div>
         <div
@@ -1059,10 +1101,10 @@ export default function Page() {
             onResetView={isSynchronized && haTopSyncs ? () => resetSyncedSiblings("ha-top") : undefined}
             isFocused={focusableChartId === "ha-top" ? focusedChart : undefined}
             onToggleFocus={focusableChartId === "ha-top" ? handleToggleFocus : undefined}
-            emaAlerts={selectedTimeframe === null && !(focusableChartId === "ha-top" && focusedTimeframe !== null) ? alertState.emas.filter((a) => a.chartId === "ha-top") : undefined}
-            onSetEmaAlert={selectedTimeframe === null && !(focusableChartId === "ha-top" && focusedTimeframe !== null) ? (period) => handleSetEmaAlert("ha-top", topHaInterval, period) : undefined}
-            onCancelEmaAlert={selectedTimeframe === null && !(focusableChartId === "ha-top" && focusedTimeframe !== null) ? (period) => handleCancelEmaAlert("ha-top", period) : undefined}
-            onAlertTriggered={selectedTimeframe === null && !(focusableChartId === "ha-top" && focusedTimeframe !== null) ? handleAlertTriggered : undefined}
+            emaAlerts={alertState.emas.filter((a) => a.chartId === "ha-top" && (!a.interval || a.interval === topHaInterval))}
+            onSetEmaAlert={(period) => handleSetEmaAlert("ha-top", topHaInterval, period)}
+            onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-top", topHaInterval, period)}
+            onAlertTriggered={handleAlertTriggered}
           />
         </div>
         <div
@@ -1100,10 +1142,10 @@ export default function Page() {
             onResetView={isSynchronized && haBottomSyncs ? () => resetSyncedSiblings("ha-bottom") : undefined}
             isFocused={focusableChartId === "ha-bottom" ? focusedChart : undefined}
             onToggleFocus={focusableChartId === "ha-bottom" ? handleToggleFocus : undefined}
-            emaAlerts={selectedTimeframe === null && !(focusableChartId === "ha-bottom" && focusedTimeframe !== null) ? alertState.emas.filter((a) => a.chartId === "ha-bottom") : undefined}
-            onSetEmaAlert={selectedTimeframe === null && !(focusableChartId === "ha-bottom" && focusedTimeframe !== null) ? (period) => handleSetEmaAlert("ha-bottom", haBottomInterval, period) : undefined}
-            onCancelEmaAlert={selectedTimeframe === null && !(focusableChartId === "ha-bottom" && focusedTimeframe !== null) ? (period) => handleCancelEmaAlert("ha-bottom", period) : undefined}
-            onAlertTriggered={selectedTimeframe === null && !(focusableChartId === "ha-bottom" && focusedTimeframe !== null) ? handleAlertTriggered : undefined}
+            emaAlerts={alertState.emas.filter((a) => a.chartId === "ha-bottom" && (!a.interval || a.interval === haBottomInterval))}
+            onSetEmaAlert={(period) => handleSetEmaAlert("ha-bottom", haBottomInterval, period)}
+            onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-bottom", haBottomInterval, period)}
+            onAlertTriggered={handleAlertTriggered}
           />
         </div>
       </main>
