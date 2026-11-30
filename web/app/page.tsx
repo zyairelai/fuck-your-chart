@@ -18,6 +18,7 @@ function getEmaOff(emas: Record<string, boolean>): number[] {
 }
 
 const DEFAULT_HTF_EMA: Record<HtfEmaKey, boolean> = {
+  "3m200": Boolean((chartConfig.charts.chart1.htfEmas as Record<string, boolean>)["3m200"]),
   "15m200": Boolean(chartConfig.charts.chart1.htfEmas["15m200"]),
   "1h200": Boolean(chartConfig.charts.chart1.htfEmas["1h200"]),
   "4h200": Boolean(chartConfig.charts.chart1.htfEmas["4h200"]),
@@ -34,6 +35,7 @@ function getLocalHtfEma(): Record<HtfEmaKey, boolean> {
     if (!raw) return { ...DEFAULT_HTF_EMA };
     const parsed = JSON.parse(raw);
     return {
+      "3m200": Boolean(parsed["3m200"]),
       "15m200": Boolean(parsed["15m200"]),
       "1h200": Boolean(parsed["1h200"]),
       "4h200": Boolean(parsed["4h200"]),
@@ -362,7 +364,7 @@ export default function Page() {
     }
     linkedTimeScales.current = [];
     // Reset HTF EMA chips to off whenever the timeframe changes.
-    const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
+    const allOff: Record<HtfEmaKey, boolean> = { "3m200": false, "15m200": false, "1h200": false, "4h200": false };
     setHtfEnabled(allOff);
     setLocalHtfEma(allOff);
     if (maximizedChart !== null) {

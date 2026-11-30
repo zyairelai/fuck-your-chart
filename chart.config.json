@@ -28,6 +28,7 @@
         "200": true
       },
       "htfEmas": {
+        "3m200": false,
         "15m200": false,
         "1h200": false,
         "4h200": false
