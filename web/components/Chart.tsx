@@ -1633,7 +1633,7 @@ export default function Chart({
     const lastSaved = savedBars[savedBars.length - 1];
     const isSavedFresh = Boolean(lastSaved && (Math.floor(Date.now() / 1000) - lastSaved.time <= barStepSec * 3));
     if (savedBars.length > 0 && isSavedFresh) {
-      const recentSaved = savedBars.slice(-300);
+      const recentSaved = savedBars.slice(-1000);
       const built = heikin ? heikinSeriesAndAnchor(recentSaved) : null;
       const series = built?.series ?? recentSaved;
       const lastClosed = built?.lastClosed ?? null;
@@ -2201,7 +2201,7 @@ export default function Chart({
     const loadInitial = async () => {
       try {
         setStatus("connecting");
-        const snapshot = await fetchLatestKlines(interval, 300, symbol);
+        const snapshot = await fetchLatestKlines(interval, 1000, symbol);
         if (cancelled || !candleRef.current || snapshot.length === 0) return;
 
         const clean = cleanAndSort(snapshot);
@@ -2359,7 +2359,29 @@ export default function Chart({
       {/* Header: [symbol] [Level] [right-col: (EMA·Delta·OHLC) / (HTF row)] */}
       <div className="cell-header">
         <span className="symbol">
-          {isFocused ? " 🔒" : ""} {symbol} · {formatTfLabel(interval)} · Binance{heikin ? " · Heikin Ashi" : ""}
+          {onToggleFocus && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFocus();
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              title={isFocused ? "Focused — Click to release back to normal" : "Click to focus TF changes on this chart"}
+              style={{
+                background: "transparent",
+                border: "none",
+                padding: "0 2px",
+                marginRight: "4px",
+                cursor: "pointer",
+                fontSize: "13px",
+                lineHeight: 1,
+              }}
+            >
+              {isFocused ? "🔒" : "🔓"}
+            </button>
+          )}
+          {symbol} · {formatTfLabel(interval)} · Binance{heikin ? " · Heikin Ashi" : ""}
         </span>
         <div className="cell-header-controls">
           {/* Level sits alone so it stays vertically centred regardless of whether row2 exists */}
@@ -2467,21 +2489,6 @@ export default function Chart({
             </svg>
             Reset Price Scale
           </button>
-          {onToggleFocusRef.current && (
-            <button
-              className="context-menu-item"
-              onClick={() => {
-                onToggleFocusRef.current?.();
-                setContextMenu(null);
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-              {isFocusedRef.current ? "Release this Chart" : "Focus this Chart"}
-            </button>
-          )}
           {/* EMA Alert */}
           {contextMenu.emaContext && (onSetEmaAlertRef.current || onCancelEmaAlertRef.current) && (
             <button
