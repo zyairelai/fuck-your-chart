@@ -37,7 +37,7 @@
     "chart2": {
       "position": "top",
       "synchro": false,
-      "interval": "1h",
+      "interval": "3m",
       "heikin": true,
       "levels": false,
       "emas": {
