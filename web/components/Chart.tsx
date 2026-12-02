@@ -511,6 +511,8 @@ interface Props {
   onToggleFocus?: () => void;
   /** Optional list of active alerts to display inside this chart's bottom-left (above delta pane). */
   activeAlertItems?: { id: string; label: string; onCancel: () => void }[];
+  /** Invert price scale (turn chart upside down, like TradingView Alt+I). */
+  inverted?: boolean;
 }
 
 export default function Chart({
@@ -555,6 +557,7 @@ export default function Chart({
   isFocused = false,
   onToggleFocus,
   activeAlertItems = [],
+  inverted = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -568,6 +571,8 @@ export default function Chart({
   isFocusedRef.current = isFocused;
   const heikinRef = useRef(heikin);
   heikinRef.current = heikin;
+  const invertedRef = useRef(inverted);
+  invertedRef.current = inverted;
   const onToggleFocusRef = useRef(onToggleFocus);
   onToggleFocusRef.current = onToggleFocus;
   const siblingScalesRef = useRef(siblingScales);
@@ -1536,6 +1541,7 @@ export default function Chart({
 
     // Default right price scale (used by every series on this chart).
     const right = chart.priceScale("right");
+    right.applyOptions({ invertScale: invertedRef.current });
     rightScaleRef.current = right;
 
     const refs: ISeriesApi<"Line">[] = new Array(emas.length);
@@ -2334,6 +2340,11 @@ export default function Chart({
     candleRef.current.setData(series as any);
     paintLatestOhlc();
   }, [heikin]);
+
+  // Toggle inverted price scale (Alt+I)
+  useEffect(() => {
+    rightScaleRef.current?.applyOptions({ invertScale: inverted });
+  }, [inverted]);
 
   const fmt = (n: number | null) =>
     n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: 2 });

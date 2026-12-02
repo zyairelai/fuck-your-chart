@@ -408,6 +408,25 @@ export default function Page() {
   };
   const [tz, setTz] = useState<TzOffset>(chartConfig.timezone as TzOffset);
   const [switchedLayout, setSwitchedLayout] = useState(chartConfig.charts.chart1.position === "right");
+  const [invertedCharts, setInvertedCharts] = useState(false);
+
+  // Global keyboard shortcuts: Alt+R (reset all 3 scales), Alt+I (invert all 3 charts)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.code === "KeyR") {
+        e.preventDefault();
+        rawResetViewRef.current?.();
+        haTopResetViewRef.current?.();
+        haBottomResetViewRef.current?.();
+      } else if (e.code === "KeyI") {
+        e.preventDefault();
+        setInvertedCharts((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const [levelsEnabledMain, setLevelsEnabledMain] = useState(chartConfig.charts.chart1.levels);
   const [levelsEnabledHaTop, setLevelsEnabledHaTop] = useState(chartConfig.charts.chart2.levels);
   const [levelsEnabledHaBottom, setLevelsEnabledHaBottom] = useState(chartConfig.charts.chart3.levels);
@@ -1094,6 +1113,7 @@ export default function Page() {
             onCancelPriceAlert={handleCancelPriceAlert}
             onAlertTriggered={handleAlertTriggered}
             activeAlertItems={activeAlertItems}
+            inverted={invertedCharts}
           />
         </div>
         <div
@@ -1135,6 +1155,7 @@ export default function Page() {
             onSetEmaAlert={(period) => handleSetEmaAlert("ha-top", topHaInterval, period)}
             onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-top", topHaInterval, period)}
             onAlertTriggered={handleAlertTriggered}
+            inverted={invertedCharts}
           />
         </div>
         <div
@@ -1176,6 +1197,7 @@ export default function Page() {
             onSetEmaAlert={(period) => handleSetEmaAlert("ha-bottom", haBottomInterval, period)}
             onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-bottom", haBottomInterval, period)}
             onAlertTriggered={handleAlertTriggered}
+            inverted={invertedCharts}
           />
         </div>
       </main>

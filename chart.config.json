@@ -11,7 +11,7 @@
     "monday": false,
     "pdhlm": true,
     "25/75": false,
-    "p4hl": false
+    "p4hl": true
   },
   "charts": {
     "chart1": {
