@@ -27,6 +27,10 @@ export interface AlertState {
 
 const STORAGE_KEY = "fuck-your-chart:alerts:v1";
 
+function utcDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 export function emptyAlertState(): AlertState {
   return { emas: [], prices: [] };
 }
@@ -36,7 +40,11 @@ export function loadAlertState(): AlertState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptyAlertState();
-    const parsed = JSON.parse(raw) as AlertState;
+    const parsed = JSON.parse(raw) as AlertState & { utcDate?: string };
+    if (parsed.utcDate && parsed.utcDate !== utcDateKey()) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      return emptyAlertState();
+    }
     return {
       emas: Array.isArray(parsed.emas) ? parsed.emas : [],
       prices: Array.isArray(parsed.prices) ? parsed.prices : [],
@@ -49,7 +57,10 @@ export function loadAlertState(): AlertState {
 export function saveAlertState(state: AlertState): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ utcDate: utcDateKey(), ...state }),
+    );
   } catch {}
 }
 

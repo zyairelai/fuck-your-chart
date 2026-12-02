@@ -24,33 +24,6 @@ const DEFAULT_HTF_EMA: Record<HtfEmaKey, boolean> = {
   "4h200": Boolean(chartConfig.charts.chart1.htfEmas["4h200"]),
 };
 const STORAGE_KEY_CUSTOM_LEVELS = "fuck-your-chart:custom-levels:v1";
-const STORAGE_KEY_HTF_EMA = "fuck-your-chart:htf-ema:v1";
-
-function getLocalHtfEma(): Record<HtfEmaKey, boolean> {
-  if (typeof window === "undefined") {
-    return { ...DEFAULT_HTF_EMA };
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_HTF_EMA);
-    if (!raw) return { ...DEFAULT_HTF_EMA };
-    const parsed = JSON.parse(raw);
-    return {
-      "3m200": Boolean(parsed["3m200"]),
-      "15m200": Boolean(parsed["15m200"]),
-      "1h200": Boolean(parsed["1h200"]),
-      "4h200": Boolean(parsed["4h200"]),
-    };
-  } catch {
-    return { ...DEFAULT_HTF_EMA };
-  }
-}
-
-function setLocalHtfEma(state: Record<HtfEmaKey, boolean>) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY_HTF_EMA, JSON.stringify(state));
-  } catch {}
-}
 
 function getLocalCustomLevels(): CustomLevel[] {
   if (typeof window === "undefined") return [];
@@ -108,6 +81,7 @@ function resetLocalIfNewUtcDay(): boolean {
       if (prev !== null) {
         window.localStorage.removeItem(STORAGE_KEY_CUSTOM_LEVELS);
         window.localStorage.removeItem(STORAGE_KEY_TOGGLES);
+        window.localStorage.removeItem("fuck-your-chart:alerts:v1");
         return true;
       }
     }
@@ -373,7 +347,6 @@ export default function Page() {
     // Reset HTF EMA chips to off whenever the timeframe changes.
     const allOff: Record<HtfEmaKey, boolean> = { "3m200": false, "15m200": false, "1h200": false, "4h200": false };
     setHtfEnabled(allOff);
-    setLocalHtfEma(allOff);
     if (maximizedChart !== null) {
       setSingleTimeframe(tf);
     } else {
@@ -440,13 +413,8 @@ export default function Page() {
   const [levelsEnabledHaBottom, setLevelsEnabledHaBottom] = useState(chartConfig.charts.chart3.levels);
   const [htfEnabled, setHtfEnabled] = useState<Record<HtfEmaKey, boolean>>(() => ({ ...DEFAULT_HTF_EMA }));
 
-  useEffect(() => {
-    setHtfEnabled(getLocalHtfEma());
-  }, []);
-
   const handleHtfEnabledChange = useCallback((next: Record<HtfEmaKey, boolean>) => {
     setHtfEnabled(next);
-    setLocalHtfEma(next);
   }, []);
 
   // ── Alert state ────────────────────────────────────────────────────────────
@@ -809,6 +777,7 @@ export default function Page() {
     if (resetLocalIfNewUtcDay()) {
       setToggles({ ...DEFAULT_TOGGLES });
       setCustomLevels([]);
+      setAlertState(emptyAlertState());
     }
     try {
       const res = await fetch("/api/settings");
@@ -829,6 +798,7 @@ export default function Page() {
     if (resetLocalIfNewUtcDay()) {
       setToggles({ ...DEFAULT_TOGGLES });
       setCustomLevels([]);
+      setAlertState(emptyAlertState());
     } else {
       const saved = getLocalToggles();
       if (saved) setToggles(saved);
