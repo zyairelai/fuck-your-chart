@@ -521,6 +521,8 @@ interface Props {
   activeAlertItems?: { id: string; label: string; onCancel: () => void }[];
   /** Invert price scale (turn chart upside down, like TradingView Alt+I). */
   inverted?: boolean;
+  /** Top/bottom price-scale margin fraction (0.2 for full-height half-screen panels, 0.08 for stacked panels). */
+  scaleMargin?: number;
 }
 
 export default function Chart({
@@ -567,6 +569,7 @@ export default function Chart({
   onToggleFocus,
   activeAlertItems = [],
   inverted = false,
+  scaleMargin = 0.08,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -582,6 +585,8 @@ export default function Chart({
   heikinRef.current = heikin;
   const invertedRef = useRef(inverted);
   invertedRef.current = inverted;
+  const scaleMarginRef = useRef(scaleMargin);
+  scaleMarginRef.current = scaleMargin;
   const onToggleFocusRef = useRef(onToggleFocus);
   onToggleFocusRef.current = onToggleFocus;
   const siblingScalesRef = useRef(siblingScales);
@@ -1447,7 +1452,7 @@ export default function Chart({
     rightScaleRef.current?.setAutoScale(true);
     rightScaleRef.current?.applyOptions({
       autoScale: true,
-      scaleMargins: { top: 0.08, bottom: 0.08 },
+      scaleMargins: { top: scaleMarginRef.current, bottom: scaleMarginRef.current },
     });
     const ts = c.timeScale();
     const spacing = getTargetBarSpacing(interval);
@@ -1511,7 +1516,7 @@ export default function Chart({
       rightPriceScale: {
         borderColor: "#2a2e39",
         autoScale: true,
-        scaleMargins: { top: 0.08, bottom: 0.08 },
+        scaleMargins: { top: scaleMarginRef.current, bottom: scaleMarginRef.current },
       },
       timeScale: {
         borderColor: "#2a2e39",
@@ -2384,6 +2389,13 @@ export default function Chart({
   useEffect(() => {
     rightScaleRef.current?.applyOptions({ invertScale: inverted });
   }, [inverted]);
+
+  // Update price-scale margins when panel expands to 2-layout (0.2) or collapses to 3-layout (0.08)
+  useEffect(() => {
+    rightScaleRef.current?.applyOptions({
+      scaleMargins: { top: scaleMargin, bottom: scaleMargin },
+    });
+  }, [scaleMargin]);
 
   const fmt = (n: number | null) =>
     n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: 2 });

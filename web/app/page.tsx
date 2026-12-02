@@ -1114,6 +1114,7 @@ export default function Page() {
             onAlertTriggered={handleAlertTriggered}
             activeAlertItems={activeAlertItems}
             inverted={invertedCharts}
+            scaleMargin={0.2}
           />
         </div>
         <div
@@ -1156,6 +1157,7 @@ export default function Page() {
             onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-top", topHaInterval, period)}
             onAlertTriggered={handleAlertTriggered}
             inverted={invertedCharts}
+            scaleMargin={expandedHaChart === "ha-top" ? 0.2 : 0.08}
           />
         </div>
         <div
@@ -1198,6 +1200,7 @@ export default function Page() {
             onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-bottom", haBottomInterval, period)}
             onAlertTriggered={handleAlertTriggered}
             inverted={invertedCharts}
+            scaleMargin={expandedHaChart === "ha-bottom" ? 0.2 : 0.08}
           />
         </div>
       </main>
