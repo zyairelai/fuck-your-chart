@@ -418,26 +418,32 @@ export type LinkedCrosshairId = "raw" | "heikin" | "heikin-bottom";
 export type LinkedCrosshairSync = (time: number | null) => void;
 
 // ---- HTF (Higher-Timeframe) EMA types & config ----
-// 4 individual toggles: 3m200, 15m200, 1h200, 4h200.
-export type HtfEmaKey = "3m200" | "15m200" | "1h200" | "4h200";
-export type HtfInterval = "3m" | "5m" | "15m" | "1h" | "4h";
+// 3 individual toggles: 15m (5m 150 + 600 EMA), 1h (1h 200 EMA), 4h (4h 200 EMA).
+export type HtfEmaKey = "15m200" | "1h200" | "4h200";
+export type HtfInterval = "5m" | "15m" | "1h" | "4h";
 export interface HtfEmaConfig {
   key: HtfEmaKey;
   interval: HtfInterval;
-  period: 50 | 150 | 200;
+  period: number;
   color: string;
   label: string;
+  extraPeriods?: { period: number; color: string; lineWidth?: number }[];
 }
 export const HTF_EMA_CONFIGS: HtfEmaConfig[] = [
-  { key: "3m200", interval: "3m", period: 200, color: "#26c6da", label: "3m" },
-  { key: "15m200", interval: "15m", period: 200, color: "#42a5f5", label: "15m" },
-  { key: "1h200", interval: "1h", period: 200, color: "#ab47bc", label: "1h" },
-  { key: "4h200", interval: "4h", period: 200, color: "#ef5350", label: "4h" },
+  {
+    key: "15m200",
+    interval: "5m",
+    period: 150,
+    color: "#26c6da",
+    label: "15m",
+    extraPeriods: [{ period: 600, color: "#ab47bc", lineWidth: 2 }],
+  },
+  { key: "1h200", interval: "1h", period: 200, color: "#ffffff", label: "1h" },
+  { key: "4h200", interval: "4h", period: 200, color: "#ffffff", label: "4h" },
 ];
-export const HTF_INTERVAL_STEP: Record<HtfInterval, number> = { "3m": 180, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
+export const HTF_INTERVAL_STEP: Record<HtfInterval, number> = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 
 export const makeHtfEnabledDefault = (): Record<HtfEmaKey, boolean> => ({
-  "3m200": false,
   "15m200": false,
   "1h200": false,
   "4h200": false,
@@ -668,16 +674,17 @@ export default function Chart({
   const htfEnabled = htfEnabledProp !== undefined ? htfEnabledProp : internalHtfEnabled;
   const htfEnabledRef = useRef(htfEnabled);
   htfEnabledRef.current = htfEnabled;
-  /** One line series per HTF EMA key. */
+  /** One primary line series (+ optional extra lines) per HTF EMA key. */
   const htfLineRefs = useRef<Partial<Record<HtfEmaKey, ISeriesApi<"Line">>>>({});
+  const htfExtraLineRefs = useRef<Partial<Record<HtfEmaKey, ISeriesApi<"Line">[]>>>({});
   /** Raw kline cache per HTF interval (shared between keys of same TF). */
-  const htfCacheRef = useRef<Record<HtfInterval, Kline[]>>({ "3m": [], "5m": [], "15m": [], "1h": [], "4h": [] });
+  const htfCacheRef = useRef<Record<HtfInterval, Kline[]>>({ "5m": [], "15m": [], "1h": [], "4h": [] });
   /** Whether the initial HTF data fetch is in-flight. */
-  const htfLoadingRef = useRef<Record<HtfInterval, boolean>>({ "3m": false, "5m": false, "15m": false, "1h": false, "4h": false });
+  const htfLoadingRef = useRef<Record<HtfInterval, boolean>>({ "5m": false, "15m": false, "1h": false, "4h": false });
   /** Poll timer IDs per HTF interval. */
-  const htfPollTimerRef = useRef<Record<HtfInterval, ReturnType<typeof setTimeout> | null>>({ "3m": null, "5m": null, "15m": null, "1h": null, "4h": null });
+  const htfPollTimerRef = useRef<Record<HtfInterval, ReturnType<typeof setTimeout> | null>>({ "5m": null, "15m": null, "1h": null, "4h": null });
   /** How many individual keys are currently enabled per interval (to know when to stop polling). */
-  const htfIntervalRefCountRef = useRef<Record<HtfInterval, number>>({ "3m": 0, "5m": 0, "15m": 0, "1h": 0, "4h": 0 });
+  const htfIntervalRefCountRef = useRef<Record<HtfInterval, number>>({ "5m": 0, "15m": 0, "1h": 0, "4h": 0 });
 
   const updateZoneLabelVisibility = () => {
     const pane = chartRef.current?.panes()[0]?.getHTMLElement();
@@ -1050,18 +1057,29 @@ export default function Chart({
     return result;
   };
 
-  /** Paint (or clear) a single HTF EMA line. */
+  /** Paint (or clear) a single HTF EMA key (and any extra wrapped periods). */
   const paintOneHtfEma = (cfg: HtfEmaConfig) => {
     const line = htfLineRefs.current[cfg.key];
+    const extras = htfExtraLineRefs.current[cfg.key] ?? [];
     if (!line) return;
     const htfBars = htfCacheRef.current[cfg.interval];
     const chartBars = displayCacheRef.current;
     if (!htfEnabledRef.current[cfg.key] || htfBars.length === 0 || chartBars.length === 0) {
       line.setData([]);
+      for (const extraLine of extras) extraLine.setData([]);
       return;
     }
-    const data = mapHtfEmaToChartTime(htfBars, cfg.period, chartBars, HTF_INTERVAL_STEP[cfg.interval]);
-    line.setData(data);
+    const step = HTF_INTERVAL_STEP[cfg.interval];
+    line.setData(mapHtfEmaToChartTime(htfBars, cfg.period, chartBars, step));
+    if (cfg.extraPeriods) {
+      for (let i = 0; i < cfg.extraPeriods.length; i++) {
+        const extraCfg = cfg.extraPeriods[i]!;
+        const extraLine = extras[i];
+        if (extraLine) {
+          extraLine.setData(mapHtfEmaToChartTime(htfBars, extraCfg.period, chartBars, step));
+        }
+      }
+    }
   };
 
   /** Repaint all currently-enabled HTF EMA lines (called when chart data changes). */
@@ -1151,6 +1169,11 @@ export default function Chart({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       line.applyOptions({ visible: isNowOn } as any);
       if (!isNowOn) line.setData([]);
+    }
+    for (const extraLine of htfExtraLineRefs.current[key] ?? []) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      extraLine.applyOptions({ visible: isNowOn } as any);
+      if (!isNowOn) extraLine.setData([]);
     }
 
     // Update ref-count for this interval
@@ -1250,7 +1273,7 @@ export default function Chart({
         paintEmas(series);
         repaintAllHtfEmas();
         if (allowHtfEma) {
-          for (const htfInterval of ["3m", "5m", "15m", "1h", "4h"] as HtfInterval[]) {
+          for (const htfInterval of ["5m", "15m", "1h", "4h"] as HtfInterval[]) {
             if (htfIntervalRefCountRef.current[htfInterval] > 0) {
               const existingHtf = htfCacheRef.current[htfInterval];
               if (existingHtf.length > 0 && existingHtf[0]!.time > firstTime) {
@@ -1582,12 +1605,29 @@ export default function Chart({
           visible: isEnabled as any,
         });
         htfLineRefs.current[cfg.key] = line;
+        if (cfg.extraPeriods && cfg.extraPeriods.length > 0) {
+          htfExtraLineRefs.current[cfg.key] = cfg.extraPeriods.map((extraCfg) =>
+            chart.addSeries(LineSeries, {
+              color: extraCfg.color,
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              lineWidth: (extraCfg.lineWidth ?? 2) as any,
+              lineStyle: LineStyle.Solid,
+              pointMarkersVisible: false,
+              priceLineVisible: false,
+              lastValueVisible: false,
+              priceFormat: symbolPriceFormat,
+              crosshairMarkerVisible: false,
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              visible: isEnabled as any,
+            }),
+          );
+        }
         if (isEnabled) {
           htfIntervalRefCountRef.current[cfg.interval] =
             (htfIntervalRefCountRef.current[cfg.interval] || 0) + 1;
         }
       }
-      for (const htfInterval of ["3m", "5m", "15m", "1h", "4h"] as HtfInterval[]) {
+      for (const htfInterval of ["5m", "15m", "1h", "4h"] as HtfInterval[]) {
         if (htfIntervalRefCountRef.current[htfInterval] > 0) {
           void startHtfDataFeed(htfInterval);
         }
@@ -2066,7 +2106,7 @@ export default function Chart({
         registerLinkedCrosshair?.(linkedCrosshairId, null);
       }
       // Clean up HTF EMA poll timers
-      for (const htfInterval of ["3m", "5m", "15m", "1h", "4h"] as HtfInterval[]) {
+      for (const htfInterval of ["5m", "15m", "1h", "4h"] as HtfInterval[]) {
         stopHtfDataFeed(htfInterval);
       }
       if (onRegisterScreenshotRef.current) {
