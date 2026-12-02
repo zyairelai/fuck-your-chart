@@ -464,6 +464,8 @@ interface Props {
   allowFootprint?: boolean;
   /** Whether the footprint pane is visible on first mount. */
   defaultFootprintEnabled?: boolean;
+  /** Whether the Level toggle chip is shown in the header. */
+  allowLevelToggle?: boolean;
   /** Whether the price levels (zones and custom) are visible on first mount. */
   defaultLevelsEnabled?: boolean;
   /** Controlled state for whether price levels are enabled. */
@@ -529,6 +531,7 @@ export default function Chart({
   defaultEmaOff = DEFAULT_EMA_OFF,
   allowFootprint = true,
   defaultFootprintEnabled = false,
+  allowLevelToggle = true,
   defaultLevelsEnabled = true,
   levelsEnabled: levelsEnabledProp,
   onLevelsEnabledChange,
@@ -991,36 +994,32 @@ export default function Chart({
     paintEmas(bars);
   };
 
-  /** Toggle a single EMA on/off (line series visibility + chip darken). */
-  const toggleEma = (period: number) => {
+  /** Toggle one or more EMAs on/off together (line series visibility + chip darken). */
+  const toggleEmas = (periods: number[]) => {
     setEmaEnabled((prev) => {
       const next = new Set(prev);
-      let isNowOn: boolean;
-      if (next.has(period)) {
-        next.delete(period);
-        isNowOn = false;
-      } else {
-        next.add(period);
-        isNowOn = true;
+      const isNowOn = !periods.some((p) => next.has(p));
+      for (const period of periods) {
+        if (isNowOn) next.add(period);
+        else next.delete(period);
       }
       emaEnabledRef.current = next;
-      const idx = emas.indexOf(period);
-      const line = idx >= 0 ? emaRefs.current[idx] : undefined;
-      if (line) {
+      const bars = displayCacheRef.current.length > 0
+        ? displayCacheRef.current
+        : displayedBars(cacheRef.current);
+      const values = isNowOn && bars.length > 0 ? bars.map((b) => b.close) : null;
+      for (const period of periods) {
+        const idx = emas.indexOf(period);
+        const line = idx >= 0 ? emaRefs.current[idx] : undefined;
+        if (!line) continue;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         line.applyOptions({ visible: isNowOn } as any);
         if (!isNowOn) {
           line.setData([]);
-        } else {
-          const bars = displayCacheRef.current.length > 0
-            ? displayCacheRef.current
-            : displayedBars(cacheRef.current);
-          if (bars.length > 0) {
-            const values = bars.map((b) => b.close);
-            const smoothed = ema(values, period);
-            const data = smoothed.map((v, j) => ({ time: bars[j]!.time as Time, value: v }));
-            line.setData(data);
-          }
+        } else if (values) {
+          const smoothed = ema(values, period);
+          const data = smoothed.map((v, j) => ({ time: bars[j]!.time as Time, value: v }));
+          line.setData(data);
         }
       }
       return next;
@@ -2390,30 +2389,54 @@ export default function Chart({
     n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
 
-  // EMA legend chips — CLICKABLE to toggle the line on/off. "Off" chips are
-  // darkened (mixed with the dark cell background) so the user can see at a
-  // glance which EMAs are active.
-  const emaLegend = emas.map((p) => {
-    const on = emaEnabled.has(p);
-    const baseColor = EMA_COLOR[p] ?? "#fff";
-    const bg = on ? baseColor : darken(baseColor, 0.7);
-    const text = on ? "#0b0e13" : "#787b87";
-    return (
-      <button
-        key={p}
-        type="button"
-        className={`ema-chip${on ? "" : " off"}`}
-        style={{ background: bg, color: text }}
-        title={`EMA ${p} — Click to ${on ? "Hide" : "Show"}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          toggleEma(p);
-        }}
-      >
-        <span className="chip-num">{p}</span>
-      </button>
-    );
-  });
+  // EMA legend chips — 10/20 grouped together, 50 and 200 individual.
+  const has10And20 = emas.includes(10) && emas.includes(20);
+  const emaLegend = (() => {
+    const items: React.ReactNode[] = [];
+    if (has10And20) {
+      const on = emaEnabled.has(10) || emaEnabled.has(20);
+      const bg = on ? "linear-gradient(90deg, #26c6da 0%, #ffeb3b 100%)" : darken("#26c6da", 0.7);
+      const text = on ? "#0b0e13" : "#787b87";
+      items.push(
+        <button
+          key="10-20"
+          type="button"
+          className={`ema-chip${on ? "" : " off"}`}
+          style={{ background: bg, color: text }}
+          title={`EMA 10 / 20 — Click to ${on ? "Hide" : "Show"}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleEmas([10, 20]);
+          }}
+        >
+          <span className="chip-num">10/20</span>
+        </button>,
+      );
+    }
+    for (const p of emas) {
+      if (has10And20 && (p === 10 || p === 20)) continue;
+      const on = emaEnabled.has(p);
+      const baseColor = EMA_COLOR[p] ?? "#fff";
+      const bg = on ? baseColor : darken(baseColor, 0.7);
+      const text = on ? "#0b0e13" : "#787b87";
+      items.push(
+        <button
+          key={p}
+          type="button"
+          className={`ema-chip${on ? "" : " off"}`}
+          style={{ background: bg, color: text }}
+          title={`EMA ${p} — Click to ${on ? "Hide" : "Show"}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleEmas([p]);
+          }}
+        >
+          <span className="chip-num">{p}</span>
+        </button>,
+      );
+    }
+    return items;
+  })();
 
   const toggleFootprint = () => {
     const next = !footprintEnabledRef.current;
@@ -2464,23 +2487,44 @@ export default function Chart({
           {symbol} · {formatTfLabel(interval)} · Binance{heikin ? " · Heikin Ashi" : ""}
         </span>
         <div className="cell-header-controls">
-          {/* Level sits alone so it stays vertically centred regardless of whether row2 exists */}
-          <button
-            type="button"
-            className={`level-chip${levelsEnabled ? " active" : " off"}`}
-            aria-pressed={levelsEnabled}
-            title={`Levels — Click to ${levelsEnabled ? "Hide" : "Show"} All Price Lines`}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleLevels();
-            }}
-          >
-            Level
-          </button>
-          {/* Right sub-column: row1 (EMA chips · Delta · OHLC) + row2 (HTF, aligns under "10") */}
+          {allowLevelToggle && (
+            <button
+              type="button"
+              className={`level-chip${levelsEnabled ? " active" : " off"}`}
+              aria-pressed={levelsEnabled}
+              title={`Levels — Click to ${levelsEnabled ? "Hide" : "Show"} All Price Lines`}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleLevels();
+              }}
+            >
+              Level
+            </button>
+          )}
           <div className="cell-header-right">
             <div className="cell-header-row">
+              {allowHtfEma && (
+                <div className="ema-group">
+                  {HTF_EMA_CONFIGS.map((cfg) => (
+                    <button
+                      key={cfg.key}
+                      type="button"
+                      className={`footprint-chip${htfEnabled[cfg.key] ? " active" : " off"}`}
+                      aria-pressed={htfEnabled[cfg.key]}
+                      title={`${cfg.label} EMA — Click to ${htfEnabled[cfg.key] ? "Hide" : "Show"}`}
+                      style={htfEnabled[cfg.key] ? { background: cfg.color, borderColor: cfg.color, color: "#0b0e13" } : undefined}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleHtfEma(cfg.key);
+                      }}
+                    >
+                      {cfg.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="ema-group">{emaLegend}</div>
+              {/* Delta toggle commented out — uncomment if needed later
               {allowFootprint && (
                 <button
                   type="button"
@@ -2495,6 +2539,7 @@ export default function Chart({
                   Delta
                 </button>
               )}
+              */}
               <div className="ohlc-bar">
                 <span><b>O</b> <span ref={ohlcOpenRef} /></span>
                 <span><b>H</b> <span ref={ohlcHighRef} /></span>
@@ -2502,27 +2547,6 @@ export default function Chart({
                 <span><b>C</b> <span ref={ohlcCloseRef} /></span>
               </div>
             </div>
-            {/* HTF row — aligns under "10" because it shares the right sub-column */}
-            {allowHtfEma && (
-              <div className="cell-header-htf-row">
-                {HTF_EMA_CONFIGS.map((cfg) => (
-                  <button
-                    key={cfg.key}
-                    type="button"
-                    className={`footprint-chip${htfEnabled[cfg.key] ? " active" : " off"}`}
-                    aria-pressed={htfEnabled[cfg.key]}
-                    title={`${cfg.label} EMA — Click to ${htfEnabled[cfg.key] ? "Hide" : "Show"}`}
-                    style={htfEnabled[cfg.key] ? { background: cfg.color, borderColor: cfg.color, color: "#0b0e13" } : undefined}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleHtfEma(cfg.key);
-                    }}
-                  >
-                    {cfg.label}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </div>

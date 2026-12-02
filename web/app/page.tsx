@@ -1079,8 +1079,9 @@ export default function Page() {
             heikin={chartConfig.charts.chart1.heikin}
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart1.emas)}
-            allowFootprint={true}
-            defaultFootprintEnabled={chartConfig.charts.chart1.delta}
+            allowFootprint={false}
+            defaultFootprintEnabled={false}
+            allowLevelToggle={false}
             allowHtfEma={true}
             htfEnabled={htfEnabled}
             onHtfEnabledChange={handleHtfEnabledChange}

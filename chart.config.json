@@ -20,7 +20,7 @@
       "interval": "5m",
       "heikin": false,
       "levels": true,
-      "delta": true,
+      "delta": false,
       "emas": {
         "10": true,
         "20": true,
