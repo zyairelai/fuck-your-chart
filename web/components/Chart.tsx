@@ -1189,7 +1189,7 @@ export default function Chart({
     const lastBar = series[series.length - 1]!;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     futureRef.current?.setData(futureWhitespace(lastBar.time, interval) as any);
-    if (!heikin) setTabTitle(lastBar.close);
+    if (!heikinRef.current) setTabTitle(lastBar.close);
     paintEmas(series);
     repaintAllHtfEmas();
     paintLatestOhlc();
@@ -1315,7 +1315,7 @@ export default function Chart({
     rebuildHoverData(merged, series);
 
     // Always update tab title even when tab is hidden — document.title works in background tabs
-    if (!heikin && series.length > 0) {
+    if (!heikinRef.current && series.length > 0) {
       const lastBar = series[series.length - 1]!;
       setTabTitle(lastBar.close);
     }
@@ -1662,7 +1662,7 @@ export default function Chart({
       const lastBar = series[series.length - 1]!;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       futureRef.current?.setData(futureWhitespace(lastBar.time, interval) as any);
-      if (!heikin) setTabTitle(lastBar.close);
+      if (!heikinRef.current) setTabTitle(lastBar.close);
       recomputeEmas(recentSaved);
       paintLatestOhlc();
       updateClosePriceLine();
@@ -2216,7 +2216,7 @@ export default function Chart({
         seedHistory(interval, clean, symbol);
 
         let series: Kline[];
-        if (heikin) {
+        if (heikinRef.current) {
           const built = heikinSeriesAndAnchor(clean);
           series = built.series;
           lastClosedHaRef.current = built.lastClosed;
@@ -2246,7 +2246,7 @@ export default function Chart({
           const lastBar = series[series.length - 1]!;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           futureRef.current?.setData(futureWhitespace(lastBar.time, interval) as any);
-          if (!heikin) setTabTitle(lastBar.close);
+          if (!heikinRef.current) setTabTitle(lastBar.close);
         }
 
         recomputeEmas(clean);
@@ -2311,7 +2311,29 @@ export default function Chart({
       if (pollTimer !== null) clearTimeout(pollTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [interval, heikin, symbol]);
+  }, [interval, symbol]);
+
+  // Instant in-memory Heikin Ashi <-> Raw swap (no network fetch or view reset)
+  useEffect(() => {
+    const raw = cacheRef.current;
+    if (!candleRef.current || raw.length === 0) return;
+    let series: Kline[];
+    if (heikin) {
+      const built = heikinSeriesAndAnchor(raw);
+      series = built.series;
+      lastClosedHaRef.current = built.lastClosed;
+      lastHaRef.current = built.lastClosed;
+    } else {
+      series = raw;
+      lastClosedHaRef.current = null;
+      lastHaRef.current = null;
+    }
+    displayCacheRef.current = series;
+    rebuildHoverData(raw, series);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    candleRef.current.setData(series as any);
+    paintLatestOhlc();
+  }, [heikin]);
 
   const fmt = (n: number | null) =>
     n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
