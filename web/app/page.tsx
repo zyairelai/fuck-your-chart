@@ -361,8 +361,16 @@ export default function Page() {
     return () => clearTimeout(timer);
   }, [maximizedChart]);
 
-  // Also resize when 2-layout mode changes
+  // Also resize when 2-layout mode changes, and auto-toggle levels on the expanded HA chart
   useEffect(() => {
+    if (expandedHaChart === "ha-top") {
+      setLevelsEnabledHaTop(true);
+    } else if (expandedHaChart === "ha-bottom") {
+      setLevelsEnabledHaBottom(true);
+    } else {
+      setLevelsEnabledHaTop(chartConfig.charts.chart2.levels);
+      setLevelsEnabledHaBottom(chartConfig.charts.chart3.levels);
+    }
     const timer = setTimeout(() => {
       window.dispatchEvent(new Event("resize"));
     }, 40);

@@ -51,7 +51,7 @@
       "synchro": true,
       "interval": "15m",
       "heikin": true,
-      "levels": true,
+      "levels": false,
       "emas": {
         "10": true,
         "20": true,

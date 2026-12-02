@@ -2499,22 +2499,25 @@ export default function Chart({
           {symbol} · {formatTfLabel(interval)} · Binance{heikin ? " · Heikin Ashi" : ""}
         </span>
         <div className="cell-header-controls">
-          {allowLevelToggle && (
-            <button
-              type="button"
-              className={`level-chip${levelsEnabled ? " active" : " off"}`}
-              aria-pressed={levelsEnabled}
-              title={`Levels — Click to ${levelsEnabled ? "Hide" : "Show"} All Price Lines`}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleLevels();
-              }}
-            >
-              Level
-            </button>
-          )}
           <div className="cell-header-right">
             <div className="cell-header-row">
+              <div className="ema-group">
+                {emaLegend}
+                {allowLevelToggle && (
+                  <button
+                    type="button"
+                    className={`level-chip${levelsEnabled ? " active" : " off"}`}
+                    aria-pressed={levelsEnabled}
+                    title={`Levels — Click to ${levelsEnabled ? "Hide" : "Show"} All Price Lines`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleLevels();
+                    }}
+                  >
+                    Level
+                  </button>
+                )}
+              </div>
               {allowHtfEma && (
                 <div className="ema-group">
                   {HTF_EMA_CONFIGS.map((cfg) => (
@@ -2535,7 +2538,6 @@ export default function Chart({
                   ))}
                 </div>
               )}
-              <div className="ema-group">{emaLegend}</div>
               {/* Delta toggle commented out — uncomment if needed later
               {allowFootprint && (
                 <button

@@ -578,6 +578,8 @@ body {
   min-width: 20px;
   width: auto;
   height: 16px;
+  box-sizing: border-box;
+  line-height: 1;
   border-radius: 3px;
   display: inline-flex;
   align-items: center;
@@ -753,6 +755,10 @@ body {
 
 .level-chip {
   height: 16px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid #2962ff;
   border-radius: 3px;
   padding: 0 5px;
