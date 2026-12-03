@@ -91,10 +91,15 @@ interface LineToggles {
   weekend: boolean;
 }
 
+function isMondayDefaultOnUtc(): boolean {
+  const dow = new Date().getUTCDay(); // Wed(3), Thu(4), Fri(5) -> true; Sat/Sun/Mon/Tue -> false
+  return dow === 3 || dow === 4 || dow === 5;
+}
+
 function loadDefaultLineToggles(): LineToggles {
   const fallback: LineToggles = {
     weekly: true,
-    monday: false,
+    monday: isMondayDefaultOnUtc(),
     pdhlm: true,
     fibb: false,
     weekend: false,
@@ -109,7 +114,7 @@ function loadDefaultLineToggles(): LineToggles {
       if (parsed.levels && typeof parsed.levels === "object") {
         return {
           weekly: typeof parsed.levels.weekly === "boolean" ? parsed.levels.weekly : fallback.weekly,
-          monday: typeof parsed.levels.monday === "boolean" ? parsed.levels.monday : fallback.monday,
+          monday: isMondayDefaultOnUtc(),
           pdhlm: typeof parsed.levels.pdhlm === "boolean" ? parsed.levels.pdhlm : fallback.pdhlm,
           fibb: typeof parsed.levels["25/75"] === "boolean" ? parsed.levels["25/75"] : fallback.fibb,
           weekend: typeof parsed.levels.weekend === "boolean" ? parsed.levels.weekend : fallback.weekend,
@@ -182,7 +187,7 @@ function ensureUtcDayFresh() {
   if (today === currentUtcDay) return;
   currentUtcDay = today;
   customLevels.length = 0;
-  lineToggles = { ...DEFAULT_LINE_TOGGLES };
+  lineToggles = { ...DEFAULT_LINE_TOGGLES, monday: isMondayDefaultOnUtc() };
   saveCustomLevels(customLevels);
   saveSettings(lineToggles);
   console.log(`[utc-reset] reset customLevels and lineToggles for UTC ${today}`);

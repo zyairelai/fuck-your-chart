@@ -53,13 +53,22 @@ function areLevelsEqual(a: CustomLevel[], b: CustomLevel[]): boolean {
   return true;
 }
 
-const DEFAULT_TOGGLES: LineToggles = {
-  weekly: Boolean(chartConfig.levels.weekly),
-  monday: Boolean(chartConfig.levels.monday),
-  pdhlm: Boolean(chartConfig.levels.pdhlm),
-  fibb: Boolean(chartConfig.levels["25/75"]),
-  weekend: Boolean(chartConfig.levels.weekend),
-};
+function isMondayDefaultOnUtc(): boolean {
+  const dow = new Date().getUTCDay(); // 0=Sun..6=Sat -> Wed(3), Thu(4), Fri(5)
+  return dow === 3 || dow === 4 || dow === 5;
+}
+
+function getDefaultToggles(): LineToggles {
+  return {
+    weekly: Boolean(chartConfig.levels.weekly),
+    monday: isMondayDefaultOnUtc(),
+    pdhlm: Boolean(chartConfig.levels.pdhlm),
+    fibb: Boolean(chartConfig.levels["25/75"]),
+    weekend: Boolean(chartConfig.levels.weekend),
+  };
+}
+
+const DEFAULT_TOGGLES: LineToggles = getDefaultToggles();
 
 const STORAGE_KEY_TOGGLES = "fuck-your-chart:line-toggles:v1";
 const STORAGE_KEY_UTC_DAY = "fuck-your-chart:utc-day:v1";
@@ -866,7 +875,7 @@ export default function Page() {
   // Fetch line-toggle settings from backend (or fall back to localStorage)
   const fetchToggles = useCallback(async () => {
     if (resetLocalIfNewUtcDay()) {
-      setToggles({ ...DEFAULT_TOGGLES });
+      setToggles(getDefaultToggles());
       setCustomLevels([]);
       setAlertState(emptyAlertState());
     }
@@ -887,7 +896,7 @@ export default function Page() {
   useEffect(() => {
     // Seed from localStorage immediately so there's no flicker before the network round-trip
     if (resetLocalIfNewUtcDay()) {
-      setToggles({ ...DEFAULT_TOGGLES });
+      setToggles(getDefaultToggles());
       setCustomLevels([]);
       setAlertState(emptyAlertState());
     } else {
