@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ITimeScaleApi, Time } from "lightweight-charts";
 import Chart from "../components/Chart";
 import TopBar from "../components/TopBar";
-import type { TzOffset, Zones, LineToggles, CustomLevel, CustomLevelColor, LinkedCrosshairId, LinkedCrosshairSync, HtfEmaKey } from "../components/Chart";
+import type { TzOffset, Zones, LineToggles, CustomLevel, CustomLevelColor, LinkedCrosshairId, LinkedCrosshairSync, HtfEmaKey, SessionKey } from "../components/Chart";
 import { fetchZones } from "../lib/zones";
 import { playCandleCloseAlert, playTestChirp, getAudioContext, preloadWestminsterChime } from "../lib/audioAlert";
 import { emptyAlertState, loadAlertState, saveAlertState, speakAlertText } from "../lib/alertStore";
@@ -59,7 +59,6 @@ const DEFAULT_TOGGLES: LineToggles = {
   pdhlm: Boolean(chartConfig.levels.pdhlm),
   fibb: Boolean(chartConfig.levels["25/75"]),
   weekend: Boolean(chartConfig.levels.weekend),
-  p4hl: Boolean(chartConfig.levels.p4hl),
 };
 
 const STORAGE_KEY_TOGGLES = "fuck-your-chart:line-toggles:v1";
@@ -67,6 +66,38 @@ const STORAGE_KEY_UTC_DAY = "fuck-your-chart:utc-day:v1";
 
 function utcDateKey(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+const SESSION_ORDER: SessionKey[] = ["sydney", "asia", "frankfurt", "london"];
+
+/** Previous closed 4H session for startup & 4H boundary auto-selection (UTC+8). */
+function getDefaultSessionForUtc8Now(): SessionKey | null {
+  const utc8 = new Date(Date.now() + 8 * 3600 * 1000);
+  const h = utc8.getUTCHours();
+  if (h >= 20) return "london";
+  if (h >= 16) return "frankfurt";
+  if (h >= 12) return "asia";
+  if (h >= 8) return "sydney";
+  return null;
+}
+
+/** Walk backwards past inside-bar sessions (e.g. if Sydney swallows Asia, return Sydney). */
+function resolveMotherSession(
+  sessions?: Record<SessionKey, { high: number; low: number } | null> | null,
+): SessionKey | null {
+  const base = getDefaultSessionForUtc8Now();
+  if (!base || !sessions) return base;
+  let idx = SESSION_ORDER.indexOf(base);
+  while (idx > 0) {
+    const curr = sessions[SESSION_ORDER[idx]!];
+    const prev = sessions[SESSION_ORDER[idx - 1]!];
+    if (curr && prev && prev.high >= curr.high && prev.low <= curr.low) {
+      idx -= 1;
+    } else {
+      break;
+    }
+  }
+  return SESSION_ORDER[idx] ?? base;
 }
 
 /** Clear saved custom levels & line toggles when UTC 00:00 rolls over to a new day. */
@@ -107,7 +138,6 @@ function getLocalToggles(): LineToggles | null {
         pdhlm: parsed.pdhlm,
         fibb: parsed.fibb,
         weekend: parsed.weekend,
-        p4hl: typeof parsed.p4hl === "boolean" ? parsed.p4hl : DEFAULT_TOGGLES.p4hl,
       };
     }
   } catch {}
@@ -127,8 +157,7 @@ function areTogglesEqual(a: LineToggles, b: LineToggles): boolean {
     a.monday === b.monday &&
     a.pdhlm === b.pdhlm &&
     a.fibb === b.fibb &&
-    a.weekend === b.weekend &&
-    Boolean(a.p4hl) === Boolean(b.p4hl)
+    a.weekend === b.weekend
   );
 }
 
@@ -513,6 +542,9 @@ export default function Page() {
   }, []);
   const [zones, setZones] = useState<Zones | null>(null);
   const [toggles, setToggles] = useState<LineToggles>(DEFAULT_TOGGLES);
+  // Standalone session 4H toggle (not saved in localStorage or server settings)
+  const [activeSession, setActiveSession] = useState<SessionKey | null>(getDefaultSessionForUtc8Now);
+  const userToggledSessionRef = useRef(false);
   const [customLevels, setCustomLevels] = useState<CustomLevel[]>([]);
   const [customLevelsReady, setCustomLevelsReady] = useState(false);
   const [customLevelsError, setCustomLevelsError] = useState<string | null>(null);
@@ -753,19 +785,29 @@ export default function Page() {
     lastZones4hBucketRef.current = Math.floor(Date.now() / (4 * 3600 * 1000));
     const data = await fetchZones(date, symbol);
     setZones(data);
+    if (data?.sessions && !userToggledSessionRef.current) {
+      const utc8Today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+      if (date === utc8Today) {
+        setActiveSession(resolveMotherSession(data.sessions));
+      }
+    }
   }, [symbol]);
 
-  // Auto-refresh zones (including P4HL) 5 seconds after each 4H candle close (00:00:05, 04:00:05, 08:00:05, ...)
+  // Auto-refresh zones & auto-rollover session 5 seconds after each 4H candle close (08:00:05, 12:00:05, 16:00:05, 20:00:05 UTC+8)
   useEffect(() => {
     const FOUR_H_MS = 4 * 3600 * 1000;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const refreshZones = async () => {
+    const refreshZones = async (rolloverSession = false) => {
       if (cancelled || !selectedDateRef.current) return;
       lastZones4hBucketRef.current = Math.floor(Date.now() / FOUR_H_MS);
       const data = await fetchZones(selectedDateRef.current, symbol);
       if (!cancelled && data) setZones(data);
+      if (!cancelled && rolloverSession) {
+        userToggledSessionRef.current = false;
+        setActiveSession(resolveMotherSession(data?.sessions));
+      }
     };
 
     const scheduleNext = () => {
@@ -774,7 +816,7 @@ export default function Page() {
       const nextTrigger = (Math.floor((now - 5_000) / FOUR_H_MS) + 1) * FOUR_H_MS + 5_000;
       const delay = Math.max(500, nextTrigger - now);
       timer = setTimeout(async () => {
-        await refreshZones();
+        await refreshZones(true);
         scheduleNext();
       }, delay);
     };
@@ -784,7 +826,7 @@ export default function Page() {
     const onWake = () => {
       const bucket = Math.floor(Date.now() / FOUR_H_MS);
       if (bucket !== lastZones4hBucketRef.current) {
-        void refreshZones();
+        void refreshZones(true);
       }
     };
     window.addEventListener("focus", onWake);
@@ -797,6 +839,29 @@ export default function Page() {
       document.removeEventListener("visibilitychange", onWake);
     };
   }, [symbol]);
+
+  // Keep live forming 4H session High/Low updated every 5s while toggled ON on today's date
+  useEffect(() => {
+    if (!activeSession || !selectedDate) return;
+    const utc8Now = new Date(Date.now() + 8 * 3600 * 1000);
+    const utc8Today = utc8Now.toISOString().slice(0, 10);
+    if (selectedDate !== utc8Today) return;
+    const h = utc8Now.getUTCHours();
+    const formingSession: SessionKey | null =
+      h >= 16 && h < 20 ? "london"
+      : h >= 12 && h < 16 ? "frankfurt"
+      : h >= 8 && h < 12 ? "asia"
+      : h >= 4 && h < 8 ? "sydney"
+      : null;
+    if (activeSession !== formingSession) return;
+    const id = setInterval(() => {
+      if (document.hidden || !selectedDateRef.current) return;
+      void fetchZones(selectedDateRef.current, symbol).then((data) => {
+        if (data) setZones(data);
+      });
+    }, 5000);
+    return () => clearInterval(id);
+  }, [activeSession, selectedDate, symbol]);
 
   // Fetch line-toggle settings from backend (or fall back to localStorage)
   const fetchToggles = useCallback(async () => {
@@ -870,11 +935,19 @@ export default function Page() {
       }).catch(() => {});
       return next;
     });
-    if (key === "p4hl" && selectedDateRef.current) {
-      void fetchZones(selectedDateRef.current, symbol).then((data) => {
-        if (data) setZones(data);
-      });
-    }
+  }, []);
+
+  const handleToggleSession = useCallback((session: SessionKey) => {
+    userToggledSessionRef.current = true;
+    setActiveSession((prev) => {
+      const next = prev === session ? null : session;
+      if (next !== null && selectedDateRef.current) {
+        void fetchZones(selectedDateRef.current, symbol).then((data) => {
+          if (data) setZones(data);
+        });
+      }
+      return next;
+    });
   }, [symbol]);
 
   const rawInterval =
@@ -1068,6 +1141,9 @@ export default function Page() {
         onDateChange={onDateChange}
         toggles={toggles}
         onToggle={onToggle}
+        activeSession={activeSession}
+        onToggleSession={handleToggleSession}
+        sessions={zones?.sessions ?? null}
         selectedTimeframe={activeTimeframeInTopBar}
         onTimeframeChange={handleTimeframeChange}
         customLevelsReady={customLevelsReady}
@@ -1098,6 +1174,7 @@ export default function Page() {
             tz={tz}
             zones={zones}
             lineToggles={toggles}
+            activeSession={activeSession}
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
@@ -1144,6 +1221,7 @@ export default function Page() {
             tz={tz}
             zones={zones}
             lineToggles={toggles}
+            activeSession={activeSession}
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
@@ -1187,6 +1265,7 @@ export default function Page() {
             tz={tz}
             zones={zones}
             lineToggles={toggles}
+            activeSession={activeSession}
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}

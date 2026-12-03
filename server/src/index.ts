@@ -89,7 +89,6 @@ interface LineToggles {
   pdhlm: boolean;
   fibb: boolean;
   weekend: boolean;
-  p4hl: boolean;
 }
 
 function loadDefaultLineToggles(): LineToggles {
@@ -99,7 +98,6 @@ function loadDefaultLineToggles(): LineToggles {
     pdhlm: true,
     fibb: false,
     weekend: false,
-    p4hl: false,
   };
   for (const candidate of [
     path.resolve(__dirname, "..", "chart.config.json"),
@@ -115,7 +113,6 @@ function loadDefaultLineToggles(): LineToggles {
           pdhlm: typeof parsed.levels.pdhlm === "boolean" ? parsed.levels.pdhlm : fallback.pdhlm,
           fibb: typeof parsed.levels["25/75"] === "boolean" ? parsed.levels["25/75"] : fallback.fibb,
           weekend: typeof parsed.levels.weekend === "boolean" ? parsed.levels.weekend : fallback.weekend,
-          p4hl: typeof parsed.levels.p4hl === "boolean" ? parsed.levels.p4hl : fallback.p4hl,
         };
       }
     } catch {
@@ -145,7 +142,6 @@ function normalizeLineToggles(v: unknown): LineToggles | null {
     pdhlm: o.pdhlm,
     fibb: o.fibb,
     weekend: o.weekend,
-    p4hl: typeof o.p4hl === "boolean" ? o.p4hl : DEFAULT_LINE_TOGGLES.p4hl,
   };
 }
 
@@ -363,25 +359,20 @@ function barAt(bars: { time: number; high: number; low: number }[], openSec: num
     ?? [...bars].reverse().find((b) => b.time <= openSec);
 }
 
-/**
- * Compute Previous 4H High/Low (P4HL) using closed candles & Mother Bar loop:
- * Ignore index [-1] (forming/unclosed 4H candle), start at [-2], and walk
- * backwards while [i-1] completely engulfs [i].
- */
-function computeP4hl(bars4h: { high: number; low: number }[]): { high: number; low: number } | null {
-  if (bars4h.length < 2) return null;
-  let idx = bars4h.length - 2;
-  while (idx > 0) {
-    const curr = bars4h[idx]!;
-    const prev = bars4h[idx - 1]!;
-    if (prev.high >= curr.high && prev.low <= curr.low) {
-      idx -= 1;
-    } else {
-      break;
-    }
-  }
-  const mother = bars4h[idx]!;
-  return { high: mother.high, low: mother.low };
+function buildSessions(
+  fourHour: { time: number; high: number; low: number }[],
+  todayOpenSec: number,
+) {
+  const pick = (openSec: number) => {
+    const bar = fourHour.find((b) => b.time === openSec);
+    return bar ? { high: bar.high, low: bar.low } : null;
+  };
+  return {
+    sydney: pick(todayOpenSec - 4 * 3600),
+    asia: pick(todayOpenSec),
+    frankfurt: pick(todayOpenSec + 4 * 3600),
+    london: pick(todayOpenSec + 8 * 3600),
+  };
 }
 
 /**
@@ -431,9 +422,9 @@ app.get("/api/zones/:date", async (req, res) => {
       ? { high: prevWeekSrc.high, low: prevWeekSrc.low, mid: (prevWeekSrc.high + prevWeekSrc.low) / 2 }
       : null;
 
-    const p4hl = computeP4hl(fourHour);
+    const sessions = buildSessions(fourHour, todayOpenSec);
 
-    res.json({ date: dateStr, prevWeek, monday, prevDay, weekend, p4hl });
+    res.json({ date: dateStr, prevWeek, monday, prevDay, weekend, sessions });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

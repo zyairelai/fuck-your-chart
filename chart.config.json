@@ -10,8 +10,7 @@
     "weekly": true,
     "monday": false,
     "pdhlm": true,
-    "25/75": false,
-    "p4hl": true
+    "25/75": false
   },
   "charts": {
     "chart1": {

@@ -192,6 +192,20 @@ body {
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 6px rgba(41, 98, 255, 0.2);
 }
 
+.toggle-btn.session-unavailable {
+  opacity: 0.35;
+  color: #787b87;
+  background-color: #161922;
+  border-color: #222631;
+  cursor: not-allowed;
+}
+
+.toggle-btn.session-unavailable:hover {
+  background-color: #161922;
+  border-color: #222631;
+  color: #787b87;
+}
+
 .custom-level-group {
   position: relative;
   display: flex;
@@ -278,7 +292,7 @@ body {
 }
 
 .custom-level-input {
-  width: 92px;
+  width: 74px;
   height: 28px;
   background: #1e222d;
   border: 1px solid #2a2e39;

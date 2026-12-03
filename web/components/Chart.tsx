@@ -384,12 +384,14 @@ function makeTickFormatter(tz: TzOffset): (t: Time) => string {
   };
 }
 
+export type SessionKey = "sydney" | "asia" | "frankfurt" | "london";
+
 export interface Zones {
   prevWeek: { high: number; low: number; mid?: number } | null;
   monday: { high: number; low: number } | null;
   prevDay: { high: number; low: number; mid: number; p25: number; p75: number } | null;
   weekend: { high: number; low: number; mid: number } | null;
-  p4hl?: { high: number; low: number } | null;
+  sessions?: Record<SessionKey, { high: number; low: number } | null>;
 }
 
 export interface LineToggles {
@@ -398,7 +400,6 @@ export interface LineToggles {
   pdhlm: boolean;
   fibb: boolean;
   weekend: boolean;
-  p4hl?: boolean;
 }
 
 export type CustomLevelColor = "red" | "yellow" | "green";
@@ -477,6 +478,7 @@ interface Props {
   /** Horizontal levels from the calendar date (does not move the chart). */
   zones?: Zones | null;
   lineToggles?: LineToggles;
+  activeSession?: SessionKey | null;
   customLevels?: CustomLevel[];
   onDeleteCustomLevel?: (price: number) => void;
   onEditCustomLevel?: (oldPrice: number, newPrice: number) => void;
@@ -540,6 +542,7 @@ export default function Chart({
   tz = 0,
   zones = null,
   lineToggles = { weekly: true, monday: false, pdhlm: true, fibb: false, weekend: false },
+  activeSession = null,
   customLevels = [],
   onDeleteCustomLevel,
   onEditCustomLevel,
@@ -2177,8 +2180,14 @@ export default function Chart({
       PWH: "Previous Week High",
       PWM: "Previous Week Mid",
       PWL: "Previous Week Low",
-      P4H: "Previous 4H High",
-      P4L: "Previous 4H Low",
+      SYH: "Sydney High",
+      SYL: "Sydney Low",
+      ASH: "Asia High",
+      ASL: "Asia Low",
+      FFH: "Frankfurt High",
+      FFL: "Frankfurt Low",
+      LDH: "London High",
+      LDL: "London Low",
     };
 
     const add = (
@@ -2228,9 +2237,17 @@ export default function Chart({
         add(zones.weekend.mid, "rgba(255,255,255,0.85)", 2, LineStyle.Dashed, "WM");
         add(zones.weekend.low, "#ffffff", 2.5, LineStyle.Solid, "WL");
       }
-      if (lineToggles.p4hl && zones.p4hl) {
-        add(zones.p4hl.high, "#ff9800", 2, LineStyle.Solid, "P4H");
-        add(zones.p4hl.low, "#ff9800", 2, LineStyle.Solid, "P4L");
+      if (activeSession && zones.sessions?.[activeSession]) {
+        const sess = zones.sessions[activeSession]!;
+        const SESSION_CODES: Record<SessionKey, [string, string]> = {
+          sydney: ["SYH", "SYL"],
+          asia: ["ASH", "ASL"],
+          frankfurt: ["FFH", "FFL"],
+          london: ["LDH", "LDL"],
+        };
+        const [hiCode, loCode] = SESSION_CODES[activeSession];
+        add(sess.high, "#ff9800", 2, LineStyle.Solid, hiCode);
+        add(sess.low, "#ff9800", 2, LineStyle.Solid, loCode);
       }
     }
     for (let i = 0; i < customLevels.length; i++) {
@@ -2249,7 +2266,7 @@ export default function Chart({
       copyableZonePricesRef.current.push({ price: roundedPrice, label: "Liquidity Pool", isCustom: true });
     }
     scheduleZoneLabelVisibilityUpdate();
-  }, [zones, lineToggles, customLevels, chartReady, levelsEnabled]);
+  }, [zones, lineToggles, activeSession, customLevels, chartReady, levelsEnabled]);
 
   // --- Polling: initial history load + poll every :00, :05, :10, ..., :55 seconds mark ---
   useEffect(() => {
