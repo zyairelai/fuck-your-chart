@@ -525,6 +525,9 @@ interface Props {
   inverted?: boolean;
   /** Top/bottom price-scale margin fraction (0.2 for full-height half-screen panels, 0.08 for stacked panels). */
   scaleMargin?: number;
+  /** Extend/collapse 2-layout button (only shown on the 15m chart, bottom-left). */
+  isExtended?: boolean;
+  onToggleExtend?: () => void;
 }
 
 export default function Chart({
@@ -573,6 +576,8 @@ export default function Chart({
   activeAlertItems = [],
   inverted = false,
   scaleMargin = 0.08,
+  isExtended = false,
+  onToggleExtend,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -2519,7 +2524,6 @@ export default function Chart({
           <div className="cell-header-right">
             <div className="cell-header-row">
               <div className="ema-group">
-                {emaLegend}
                 {allowLevelToggle && (
                   <button
                     type="button"
@@ -2534,27 +2538,24 @@ export default function Chart({
                     Level
                   </button>
                 )}
+                {emaLegend}
+                {allowHtfEma && HTF_EMA_CONFIGS.map((cfg) => (
+                  <button
+                    key={cfg.key}
+                    type="button"
+                    className={`footprint-chip${htfEnabled[cfg.key] ? " active" : " off"}`}
+                    aria-pressed={htfEnabled[cfg.key]}
+                    title={`${cfg.label} EMA — Click to ${htfEnabled[cfg.key] ? "Hide" : "Show"}`}
+                    style={htfEnabled[cfg.key] ? { background: cfg.color, borderColor: cfg.color, color: "#0b0e13" } : undefined}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleHtfEma(cfg.key);
+                    }}
+                  >
+                    {cfg.label}
+                  </button>
+                ))}
               </div>
-              {allowHtfEma && (
-                <div className="ema-group">
-                  {HTF_EMA_CONFIGS.map((cfg) => (
-                    <button
-                      key={cfg.key}
-                      type="button"
-                      className={`footprint-chip${htfEnabled[cfg.key] ? " active" : " off"}`}
-                      aria-pressed={htfEnabled[cfg.key]}
-                      title={`${cfg.label} EMA — Click to ${htfEnabled[cfg.key] ? "Hide" : "Show"}`}
-                      style={htfEnabled[cfg.key] ? { background: cfg.color, borderColor: cfg.color, color: "#0b0e13" } : undefined}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleHtfEma(cfg.key);
-                      }}
-                    >
-                      {cfg.label}
-                    </button>
-                  ))}
-                </div>
-              )}
               {/* Delta toggle commented out — uncomment if needed later
               {allowFootprint && (
                 <button
@@ -2588,7 +2589,7 @@ export default function Chart({
       <div
         ref={containerRef}
         className="chart-canvas"
-        style={{ width: "100%", height: "100%", cursor: "crosshair" }}
+        style={{ cursor: "crosshair" }}
       />
       {copyToast && (
         <div className="copy-toast" role="status">
@@ -2599,6 +2600,24 @@ export default function Chart({
         </div>
       )}
       <div ref={deltaHoverRef} className="delta-hover-value" aria-hidden="true" />
+      {onToggleExtend && (
+        <button
+          type="button"
+          className={`chart-extend-btn${isExtended ? " active" : ""}`}
+          title={isExtended ? "Exit 2-layout (return to 3-layout)" : "Extend to 2-layout"}
+          aria-label={isExtended ? "Exit 2-layout" : "Extend to 2-layout"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleExtend();
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 9V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2" />
+            <path d="M5 15v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
+          </svg>
+        </button>
+      )}
       {activeAlertItems.length > 0 && (
         <div
           className="active-alerts-overlay"

@@ -302,20 +302,24 @@ export default function Page() {
   const haBottomSyncs = Boolean(chartConfig.charts.chart3.synchro);
   const focusableChartId: "ha-top" | "ha-bottom" | null =
     !haTopSyncs ? "ha-top" : !haBottomSyncs ? "ha-bottom" : null;
-  const defaultExpandedHa: "ha-top" | "ha-bottom" =
-    haTopSyncs ? "ha-top" : haBottomSyncs ? "ha-bottom" : "ha-top";
+  const syncedHaId: "ha-top" | "ha-bottom" =
+    haTopSyncs ? "ha-top" : haBottomSyncs ? "ha-bottom" : "ha-bottom";
+  const defaultSyncedHaHeikin =
+    syncedHaId === "ha-top" ? chartConfig.charts.chart2.heikin : chartConfig.charts.chart3.heikin;
 
   // 2-layout mode: null = 3-layout, "ha-top" = chart2 expanded, "ha-bottom" = chart3 expanded
   const [expandedHaChart, setExpandedHaChart] = useState<"ha-top" | "ha-bottom" | null>(
-    chartConfig.defaultLayout.twoPanelDefault ? defaultExpandedHa : null,
+    chartConfig.defaultLayout.twoPanelDefault ? syncedHaId : null,
   );
   const expandedHaChartRef = useRef(expandedHaChart);
   expandedHaChartRef.current = expandedHaChart;
 
-  // Focus mode on the non-synced HA chart (e.g. 1h): routes top-bar TF changes solely to it
+  // Focus mode on the non-synced HA chart (e.g. 3m): routes top-bar TF changes solely to it
   const [focusedChart, setFocusedChart] = useState(
     Boolean(chartConfig.defaultLayout.focused) && focusableChartId !== null,
   );
+  const focusedChartRef = useRef(focusedChart);
+  focusedChartRef.current = focusedChart;
   const [focusedTimeframe, setFocusedTimeframe] = useState<string | null>(null);
   const [focusedChartHeikin, setFocusedChartHeikin] = useState(
     focusableChartId === "ha-top"
@@ -324,15 +328,29 @@ export default function Page() {
       ? chartConfig.charts.chart3.heikin
       : true,
   );
+  const [syncedHaHeikin, setSyncedHaHeikin] = useState(defaultSyncedHaHeikin);
+
   const handleToggleFocus = useCallback(() => {
     setFocusedChart((prev) => {
       const next = !prev;
-      // Both focusing and releasing reset timeframes cleanly (release returns all to default TFs)
+      // Both focusing and releasing reset timeframes & return 15m to Heikin Ashi
       setFocusedTimeframe(null);
       setSelectedTimeframe(null);
+      setSyncedHaHeikin(defaultSyncedHaHeikin);
       return next;
     });
-  }, []);
+  }, [defaultSyncedHaHeikin]);
+
+  const handleToggleExtend = useCallback(() => {
+    setExpandedHaChart((prev) => {
+      const next = prev === syncedHaId ? null : syncedHaId;
+      // 2-layout mode does not use Raw/HA switch — ensure 15m is Heikin Ashi when extended
+      if (next !== null) {
+        setSyncedHaHeikin(defaultSyncedHaHeikin);
+      }
+      return next;
+    });
+  }, [syncedHaId, defaultSyncedHaHeikin]);
 
   const rawScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
   const haTopScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
@@ -376,7 +394,7 @@ export default function Page() {
   };
 
   const handleTimeframeChange = (tf: string | null) => {
-    if (focusedChart && focusableChartId !== null) {
+    if (focusedChart && focusableChartId !== null && expandedHaChart === null) {
       setFocusedTimeframe(tf);
       return;
     }
@@ -408,6 +426,10 @@ export default function Page() {
     } else {
       setLevelsEnabledHaTop(chartConfig.charts.chart2.levels);
       setLevelsEnabledHaBottom(chartConfig.charts.chart3.levels);
+      // Returning from 2-layout -> 3-layout: cancel synced TF so 15m & 5m return to default
+      linkedTimeScales.current = [];
+      setSelectedTimeframe(null);
+      setHtfEnabled({ "15m200": false, "1h200": false, "4h200": false });
     }
     const timer = setTimeout(() => {
       window.dispatchEvent(new Event("resize"));
@@ -444,12 +466,20 @@ export default function Page() {
       return;
     }
     if (chartId === focusableChartId) {
-      // Non-synchro chart (1h): double-click toggles Heikin Ashi <-> Raw
+      // Non-synchro chart (3m): double-click toggles Heikin Ashi <-> Raw
       setFocusedChartHeikin((prev) => !prev);
       return;
     }
-    // Synchro HA chart (15m): double-click expands that chart (or collapses back to 3-layout if already expanded)
-    setExpandedHaChart((prev) => (prev === chartId ? null : chartId));
+    // Synchro HA chart (15m):
+    if (expandedHaChartRef.current !== null) {
+      // In 2-layout mode: double-click returns to 3-layout
+      setExpandedHaChart(null);
+      return;
+    }
+    // In 3-layout mode: double-click swaps HA <-> Raw ONLY when 3m is locked
+    if (focusedChartRef.current) {
+      setSyncedHaHeikin((prev) => !prev);
+    }
   };
   const [tz, setTz] = useState<TzOffset>(chartConfig.timezone as TzOffset);
   const [switchedLayout, setSwitchedLayout] = useState(chartConfig.charts.chart1.position === "right");
@@ -987,7 +1017,7 @@ export default function Page() {
   const activeTimeframeInTopBar =
     maximizedChart !== null
       ? (singleTimeframe ?? (maximizedChart === "main" ? rawInterval : maximizedChart === "ha-top" ? topHaInterval : haBottomInterval))
-      : focusedChart && focusableChartId !== null
+      : focusedChart && focusableChartId !== null && expandedHaChart === null
       ? focusedTimeframe
       : selectedTimeframe;
 
@@ -1220,7 +1250,13 @@ export default function Page() {
             key={`ha-top-${symbol}-${topHaInterval}-${isSynchronized && haTopSyncs}`}
             symbol={symbol}
             interval={topHaInterval}
-            heikin={focusableChartId === "ha-top" ? focusedChartHeikin : chartConfig.charts.chart2.heikin}
+            heikin={
+              focusableChartId === "ha-top"
+                ? focusedChartHeikin
+                : syncedHaId === "ha-top"
+                ? syncedHaHeikin
+                : chartConfig.charts.chart2.heikin
+            }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart2.emas)}
             allowFootprint={false}
@@ -1253,6 +1289,8 @@ export default function Page() {
             onAlertTriggered={handleAlertTriggered}
             inverted={invertedCharts}
             scaleMargin={expandedHaChart === "ha-top" ? 0.2 : 0.08}
+            isExtended={expandedHaChart === "ha-top"}
+            onToggleExtend={syncedHaId === "ha-top" ? handleToggleExtend : undefined}
           />
         </div>
         <div
@@ -1264,7 +1302,13 @@ export default function Page() {
             key={`ha-bottom-${symbol}-${haBottomInterval}-${isSynchronized && haBottomSyncs}`}
             symbol={symbol}
             interval={haBottomInterval}
-            heikin={focusableChartId === "ha-bottom" ? focusedChartHeikin : chartConfig.charts.chart3.heikin}
+            heikin={
+              focusableChartId === "ha-bottom"
+                ? focusedChartHeikin
+                : syncedHaId === "ha-bottom"
+                ? syncedHaHeikin
+                : chartConfig.charts.chart3.heikin
+            }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart3.emas)}
             allowFootprint={false}
@@ -1297,6 +1341,8 @@ export default function Page() {
             onAlertTriggered={handleAlertTriggered}
             inverted={invertedCharts}
             scaleMargin={expandedHaChart === "ha-bottom" ? 0.2 : 0.08}
+            isExtended={expandedHaChart === "ha-bottom"}
+            onToggleExtend={syncedHaId === "ha-bottom" ? handleToggleExtend : undefined}
           />
         </div>
       </main>
