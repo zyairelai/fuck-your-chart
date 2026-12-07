@@ -1183,6 +1183,7 @@ export default function Page() {
         activeSession={activeSession}
         onToggleSession={handleToggleSession}
         sessions={zones?.sessions ?? null}
+        tz={tz}
         selectedTimeframe={activeTimeframeInTopBar}
         onTimeframeChange={handleTimeframeChange}
         customLevelsReady={customLevelsReady}

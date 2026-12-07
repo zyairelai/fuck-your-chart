@@ -8,14 +8,20 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
-import { CUSTOM_LEVEL_COLORS, type CustomLevelColor, type LineToggles, type SessionKey } from "./Chart";
+import { CUSTOM_LEVEL_COLORS, type CustomLevelColor, type LineToggles, type SessionKey, type TzOffset } from "./Chart";
 
-const SESSION_BUTTONS: { key: SessionKey; label: string; hours: string }[] = [
-  { key: "sydney", label: "Sydney", hours: "04:00–08:00" },
-  { key: "asia", label: "Asia", hours: "08:00–12:00" },
-  { key: "frankfurt", label: "Frankfurt", hours: "12:00–16:00" },
-  { key: "london", label: "London", hours: "16:00–20:00" },
+const SESSION_BUTTONS: { key: SessionKey; name: string; utcStartHour: number }[] = [
+  { key: "sydney", name: "Sydney", utcStartHour: 20 },
+  { key: "asia", name: "Asia", utcStartHour: 0 },
+  { key: "frankfurt", name: "Frankfurt", utcStartHour: 4 },
+  { key: "london", name: "London", utcStartHour: 8 },
 ];
+
+function formatSessionLabel(utcStartHour: number, tz: TzOffset): string {
+  const start = (utcStartHour + tz + 24) % 24;
+  const end = (start + 4) % 24;
+  return `${String(start).padStart(2, "0")}-${String(end).padStart(2, "0")}`;
+}
 
 const CUSTOM_COLORS: Record<CustomLevelColor, string> = CUSTOM_LEVEL_COLORS;
 
@@ -74,6 +80,7 @@ interface Props {
   activeSession: SessionKey | null;
   onToggleSession: (session: SessionKey) => void;
   sessions?: Record<SessionKey, { high: number; low: number } | null> | null;
+  tz?: TzOffset;
   selectedTimeframe?: string | null;
   onTimeframeChange: (tf: string | null) => void;
   customLevelsReady: boolean;
@@ -93,6 +100,7 @@ export default function TopBar({
   activeSession,
   onToggleSession,
   sessions = null,
+  tz = 8,
   selectedTimeframe = null,
   onTimeframeChange,
   customLevelsReady,
@@ -390,6 +398,8 @@ export default function TopBar({
         {SESSION_BUTTONS.map((s) => {
           const available = Boolean(sessions?.[s.key]);
           const isActive = available && activeSession === s.key;
+          const label = formatSessionLabel(s.utcStartHour, tz);
+          const tzText = tz === 0 ? "UTC" : `UTC+${tz}`;
           return (
             <button
               key={s.key}
@@ -398,15 +408,15 @@ export default function TopBar({
               className={`toggle-btn${!available ? " session-unavailable" : isActive ? " active" : ""}`}
               title={
                 available
-                  ? `${s.label} (${s.hours} UTC+8)`
-                  : `🚫 ${s.label} (${s.hours} UTC+8) — Not yet printed`
+                  ? `${s.name} (${label} ${tzText})`
+                  : `🚫 ${s.name} (${label} ${tzText}) — Not yet printed`
               }
               onClick={() => {
                 if (!available) return;
                 onToggleSession(s.key);
               }}
             >
-              {s.label}
+              {label}
             </button>
           );
         })}
