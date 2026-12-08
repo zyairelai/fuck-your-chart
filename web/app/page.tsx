@@ -394,19 +394,20 @@ export default function Page() {
   };
 
   const handleTimeframeChange = (tf: string | null) => {
+    // Reset HTF EMA chips to off whenever the timeframe changes.
+    const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
+    if (maximizedChart !== null) {
+      setHtfEnabled(allOff);
+      setSingleTimeframe(tf);
+      return;
+    }
     if (focusedChart && focusableChartId !== null && expandedHaChart === null) {
       setFocusedTimeframe(tf);
       return;
     }
     linkedTimeScales.current = [];
-    // Reset HTF EMA chips to off whenever the timeframe changes.
-    const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
     setHtfEnabled(allOff);
-    if (maximizedChart !== null) {
-      setSingleTimeframe(tf);
-    } else {
-      setSelectedTimeframe(tf);
-    }
+    setSelectedTimeframe(tf);
   };
 
   // When toggling 1 layout mode, dispatch window resize so charts recalculate full dimensions
@@ -437,24 +438,26 @@ export default function Page() {
     return () => clearTimeout(timer);
   }, [expandedHaChart]);
 
-  // handleToggleMaximize kept for compatibility (no longer called from buttons, but harmless)
   const handleToggleMaximize = (chartId: "main" | "ha-top" | "ha-bottom") => {
+    const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
+    setHtfEnabled(allOff);
     if (maximizedChart === chartId) {
       setMaximizedChart(null);
       setSingleTimeframe(null);
     } else {
       setMaximizedChart(chartId);
-      const currentInterval =
-        chartId === "main"
-          ? (selectedTimeframe ?? chartConfig.charts.chart1.interval)
-          : chartId === "ha-top"
-          ? (selectedTimeframe ?? chartConfig.charts.chart2.interval)
-          : chartConfig.charts.chart3.interval;
-      setSingleTimeframe(currentInterval);
+      setSingleTimeframe(null);
     }
   };
 
   const handleChartDoubleClick = (chartId: "main" | "ha-top" | "ha-bottom") => {
+    if (maximizedChartRef.current !== null) {
+      // In 1-layout mode: double-clicking exits back to normal
+      setMaximizedChart(null);
+      setSingleTimeframe(null);
+      setHtfEnabled({ "15m200": false, "1h200": false, "4h200": false });
+      return;
+    }
     if (chartId === "main") {
       if (expandedHaChartRef.current !== null) {
         // In 2-layout mode: double-clicking main switches back to 3-layout instead of mirroring
@@ -991,13 +994,13 @@ export default function Page() {
 
   const rawInterval =
     maximizedChart === "main"
-      ? (singleTimeframe ?? (selectedTimeframe ?? chartConfig.charts.chart1.interval))
+      ? (singleTimeframe ?? chartConfig.charts.chart1.interval)
       : mainSyncs
       ? (selectedTimeframe ?? chartConfig.charts.chart1.interval)
       : chartConfig.charts.chart1.interval;
   const topHaInterval =
     maximizedChart === "ha-top"
-      ? (singleTimeframe ?? (selectedTimeframe ?? chartConfig.charts.chart2.interval))
+      ? (singleTimeframe ?? (focusableChartId === "ha-top" && focusedChart ? (focusedTimeframe ?? chartConfig.charts.chart2.interval) : chartConfig.charts.chart2.interval))
       : focusableChartId === "ha-top" && focusedChart
       ? (focusedTimeframe ?? chartConfig.charts.chart2.interval)
       : haTopSyncs
@@ -1016,7 +1019,7 @@ export default function Page() {
 
   const activeTimeframeInTopBar =
     maximizedChart !== null
-      ? (singleTimeframe ?? (maximizedChart === "main" ? rawInterval : maximizedChart === "ha-top" ? topHaInterval : haBottomInterval))
+      ? singleTimeframe
       : focusedChart && focusableChartId !== null && expandedHaChart === null
       ? focusedTimeframe
       : selectedTimeframe;
@@ -1240,6 +1243,8 @@ export default function Page() {
             activeAlertItems={activeAlertItems}
             inverted={invertedCharts}
             scaleMargin={0.2}
+            isExtended={maximizedChart === "main"}
+            onToggleExtend={() => handleToggleMaximize("main")}
           />
         </div>
         <div
@@ -1290,8 +1295,18 @@ export default function Page() {
             onAlertTriggered={handleAlertTriggered}
             inverted={invertedCharts}
             scaleMargin={expandedHaChart === "ha-top" ? 0.2 : 0.08}
-            isExtended={expandedHaChart === "ha-top"}
-            onToggleExtend={syncedHaId === "ha-top" ? handleToggleExtend : undefined}
+            isExtended={
+              syncedHaId === "ha-top"
+                ? expandedHaChart === "ha-top"
+                : maximizedChart === "ha-top"
+            }
+            onToggleExtend={
+              syncedHaId === "ha-top"
+                ? handleToggleExtend
+                : focusableChartId === "ha-top"
+                ? () => handleToggleMaximize("ha-top")
+                : undefined
+            }
           />
         </div>
         <div
@@ -1342,8 +1357,18 @@ export default function Page() {
             onAlertTriggered={handleAlertTriggered}
             inverted={invertedCharts}
             scaleMargin={expandedHaChart === "ha-bottom" ? 0.2 : 0.08}
-            isExtended={expandedHaChart === "ha-bottom"}
-            onToggleExtend={syncedHaId === "ha-bottom" ? handleToggleExtend : undefined}
+            isExtended={
+              syncedHaId === "ha-bottom"
+                ? expandedHaChart === "ha-bottom"
+                : maximizedChart === "ha-bottom"
+            }
+            onToggleExtend={
+              syncedHaId === "ha-bottom"
+                ? handleToggleExtend
+                : focusableChartId === "ha-bottom"
+                ? () => handleToggleMaximize("ha-bottom")
+                : undefined
+            }
           />
         </div>
       </main>

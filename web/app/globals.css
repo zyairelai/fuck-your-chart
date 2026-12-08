@@ -426,7 +426,7 @@ body {
 .page.switched.maximized-ha-bottom .chart-ha-bottom {
   grid-column: 1 / span 2 !important;
   grid-row: 1 / span 2 !important;
-  display: block !important;
+  display: flex !important;
   z-index: 2;
 }
 
@@ -448,23 +448,20 @@ body {
 /* Maximize button inside chart cell — kept for reference, button removed from UI */
 .chart-maximize-btn { display: none; }
 
-/* Extend-to-2-layout button inside 15m chart (bottom-left) */
+/* Extend / 1-layout expand button inside chart header (top-right) */
 .chart-extend-btn {
-  position: absolute;
-  bottom: 32px;
-  left: 10px;
-  z-index: 12;
-  width: 26px;
-  height: 26px;
-  background-color: rgba(20, 24, 35, 0.88);
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 18px;
+  background-color: #1e222d;
   border: 1px solid #2a2e39;
-  border-radius: 5px;
+  border-radius: 4px;
   color: #d1d4dc;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  backdrop-filter: blur(4px);
   transition: border-color 0.15s, background-color 0.15s, color 0.15s;
   user-select: none;
 }

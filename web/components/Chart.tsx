@@ -2581,6 +2581,24 @@ export default function Chart({
             </div>
           </div>
         </div>
+        {onToggleExtend && (
+          <button
+            type="button"
+            className={`chart-extend-btn${isExtended ? " active" : ""}`}
+            title={isExtended ? "Exit expanded view" : "Expand chart"}
+            aria-label={isExtended ? "Exit expanded view" : "Expand chart"}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleExtend();
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <svg width="15" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" />
+              <path d="M15 5h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2" />
+            </svg>
+          </button>
+        )}
       </div>
 
       {/* Footer removed: no live label, no TZ dropdown per chart.
@@ -2600,24 +2618,6 @@ export default function Chart({
         </div>
       )}
       <div ref={deltaHoverRef} className="delta-hover-value" aria-hidden="true" />
-      {onToggleExtend && (
-        <button
-          type="button"
-          className={`chart-extend-btn${isExtended ? " active" : ""}`}
-          title={isExtended ? "Exit 2-layout (return to 3-layout)" : "Extend to 2-layout"}
-          aria-label={isExtended ? "Exit 2-layout" : "Extend to 2-layout"}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleExtend();
-          }}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5 9V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2" />
-            <path d="M5 15v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-          </svg>
-        </button>
-      )}
       {activeAlertItems.length > 0 && (
         <div
           className="active-alerts-overlay"
