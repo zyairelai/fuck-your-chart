@@ -331,14 +331,11 @@ export default function Page() {
   const [syncedHaHeikin, setSyncedHaHeikin] = useState(defaultSyncedHaHeikin);
 
   const handleToggleFocus = useCallback(() => {
-    setFocusedChart((prev) => {
-      const next = !prev;
-      // Both focusing and releasing reset timeframes & return 15m to Heikin Ashi
-      setFocusedTimeframe(null);
-      setSelectedTimeframe(null);
-      setSyncedHaHeikin(defaultSyncedHaHeikin);
-      return next;
-    });
+    setFocusedChart((prev) => !prev);
+    // Both focusing and releasing reset timeframes & return 15m to Heikin Ashi
+    setFocusedTimeframe(null);
+    setSelectedTimeframe(null);
+    setSyncedHaHeikin(defaultSyncedHaHeikin);
   }, [defaultSyncedHaHeikin]);
 
   const handleToggleExtend = useCallback(() => {
@@ -479,10 +476,8 @@ export default function Page() {
       setExpandedHaChart(null);
       return;
     }
-    // In 3-layout mode: double-click swaps HA <-> Raw ONLY when 3m is locked
-    if (focusedChartRef.current) {
-      setSyncedHaHeikin((prev) => !prev);
-    }
+    // In 3-layout mode: double-click swaps HA <-> Raw
+    setSyncedHaHeikin((prev) => !prev);
   };
   const [tz, setTz] = useState<TzOffset>(chartConfig.timezone as TzOffset);
   const [switchedLayout, setSwitchedLayout] = useState(chartConfig.charts.chart1.position === "right");
@@ -508,6 +503,32 @@ export default function Page() {
   const [levelsEnabledMain, setLevelsEnabledMain] = useState(chartConfig.charts.chart1.levels);
   const [levelsEnabledHaTop, setLevelsEnabledHaTop] = useState(chartConfig.charts.chart2.levels);
   const [levelsEnabledHaBottom, setLevelsEnabledHaBottom] = useState(chartConfig.charts.chart3.levels);
+  const savedFocusableLevelsRef = useRef<boolean | null>(null);
+
+  const focusableActiveSwitchedTf =
+    focusableChartId !== null
+      ? maximizedChart === focusableChartId
+        ? (singleTimeframe ?? (focusedChart ? focusedTimeframe : null))
+        : focusedChart
+        ? focusedTimeframe
+        : null
+      : null;
+
+  useEffect(() => {
+    if (focusableChartId === null) return;
+    const currentLevels = focusableChartId === "ha-top" ? levelsEnabledHaTop : levelsEnabledHaBottom;
+    const setLevels = focusableChartId === "ha-top" ? setLevelsEnabledHaTop : setLevelsEnabledHaBottom;
+    if (focusableActiveSwitchedTf !== null) {
+      if (savedFocusableLevelsRef.current === null) {
+        savedFocusableLevelsRef.current = currentLevels;
+      }
+      setLevels(false);
+    } else if (savedFocusableLevelsRef.current !== null) {
+      setLevels(savedFocusableLevelsRef.current);
+      savedFocusableLevelsRef.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusableActiveSwitchedTf, focusableChartId]);
   const [htfEnabled, setHtfEnabled] = useState<Record<HtfEmaKey, boolean>>(() => ({ ...DEFAULT_HTF_EMA }));
 
   const handleHtfEnabledChange = useCallback((next: Record<HtfEmaKey, boolean>) => {
