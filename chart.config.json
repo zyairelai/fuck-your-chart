@@ -14,7 +14,7 @@
   },
   "charts": {
     "chart1": {
-      "position": "left",
+      "position": "right",
       "synchro": true,
       "interval": "5m",
       "heikin": false,
@@ -33,7 +33,7 @@
       }
     },
     "chart2": {
-      "position": "bottom",
+      "position": "top",
       "synchro": false,
       "interval": "3m",
       "heikin": true,
@@ -46,7 +46,7 @@
       }
     },
     "chart3": {
-      "position": "top",
+      "position": "bottom",
       "synchro": true,
       "interval": "15m",
       "heikin": true,
