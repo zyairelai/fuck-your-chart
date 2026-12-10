@@ -849,8 +849,7 @@ export default function Page() {
     const data = await fetchZones(date, symbol);
     setZones(data);
     if (data?.sessions && !userToggledSessionRef.current) {
-      const utc8Today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-      if (date === utc8Today) {
+      if (date === utcDateKey()) {
         setActiveSession(resolveMotherSession(data.sessions));
       }
     }
@@ -903,12 +902,11 @@ export default function Page() {
     };
   }, [symbol]);
 
-  // Keep live forming 4H session High/Low updated every 5s while toggled ON on today's date
+  // Keep live forming 4H session High/Low updated every 5s while toggled ON on today's date (UTC+0)
   useEffect(() => {
     if (!activeSession || !selectedDate) return;
+    if (selectedDate !== utcDateKey()) return;
     const utc8Now = new Date(Date.now() + 8 * 3600 * 1000);
-    const utc8Today = utc8Now.toISOString().slice(0, 10);
-    if (selectedDate !== utc8Today) return;
     const h = utc8Now.getUTCHours();
     const formingSession: SessionKey | null =
       h >= 16 && h < 20 ? "london"

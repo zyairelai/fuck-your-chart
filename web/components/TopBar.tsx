@@ -32,11 +32,7 @@ const MONTH_NAMES = [
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function todayStr(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return new Date().toISOString().slice(0, 10);
 }
 
 function dayName(dateStr: string): string {
@@ -49,12 +45,9 @@ function stepDay(dateStr: string, delta: number): string | null {
   const [y, m, d] = dateStr.split("-").map(Number) as [number, number, number];
   const dt = new Date(Date.UTC(y, m - 1, d));
   dt.setUTCDate(dt.getUTCDate() + delta);
-  const now = new Date();
-  if (dt > now) return null; // don't go into the future
-  const ry = dt.getUTCFullYear();
-  const rm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const rd = String(dt.getUTCDate()).padStart(2, "0");
-  return `${ry}-${rm}-${rd}`;
+  const next = dt.toISOString().slice(0, 10);
+  if (next > todayStr()) return null; // don't go into the future (UTC+0)
+  return next;
 }
 
 export const TIMEFRAMES = [
@@ -113,8 +106,8 @@ export default function TopBar({
 }: Props) {
   const [date, setDate] = useState(todayStr);
   const [calOpen, setCalOpen] = useState(false);
-  const [calYear, setCalYear] = useState(() => new Date().getFullYear());
-  const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
+  const [calYear, setCalYear] = useState(() => new Date().getUTCFullYear());
+  const [calMonth, setCalMonth] = useState(() => new Date().getUTCMonth());
   const boxRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const [customInput, setCustomInput] = useState("");
@@ -124,13 +117,20 @@ export default function TopBar({
   // Notify parent on mount and whenever date changes.
   useEffect(() => { onDateChange(date); }, [date, onDateChange]);
 
-  // Update to today at midnight rollover.
+  // Update to today at UTC+0 midnight rollover (08:00 AM UTC+8).
   useEffect(() => {
-    const now = new Date();
-    const msUntilMidnight =
-      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime();
-    const t = setTimeout(() => setDate(todayStr()), msUntilMidnight);
-    return () => clearTimeout(t);
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const now = new Date();
+      const msUntilUtcMidnight =
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
+      timer = setTimeout(() => {
+        setDate(todayStr());
+        schedule();
+      }, Math.max(1000, msUntilUtcMidnight + 50));
+    };
+    schedule();
+    return () => clearTimeout(timer);
   }, []);
 
   // Close calendar on outside click.
@@ -171,7 +171,7 @@ export default function TopBar({
   };
 
   const renderCalGrid = () => {
-    const today = new Date();
+    const todayUtc = todayStr();
     const firstDay = new Date(Date.UTC(calYear, calMonth, 1)).getUTCDay();
     const daysInMonth = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
     const cells: React.ReactNode[] = [];
@@ -180,9 +180,8 @@ export default function TopBar({
       cells.push(<div key={`e${i}`} className="cal-day-cell empty" />);
     }
     for (let day = 1; day <= daysInMonth; day++) {
-      const dayObj = new Date(Date.UTC(calYear, calMonth, day));
       const ds = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      const isFuture = dayObj > today;
+      const isFuture = ds > todayUtc;
       const isSelected = ds === date;
       let cls = "cal-day-cell";
       if (isFuture) cls += " disabled";
@@ -207,12 +206,12 @@ export default function TopBar({
   const nextMonth = (e: React.MouseEvent) => {
     e.stopPropagation();
     const now = new Date();
-    if (calYear === now.getFullYear() && calMonth === now.getMonth()) return;
+    if (calYear === now.getUTCFullYear() && calMonth === now.getUTCMonth()) return;
     setCalMonth((m) => { if (m === 11) { setCalYear((y) => y + 1); return 0; } return m + 1; });
   };
   const isNextDisabled = () => {
     const now = new Date();
-    return calYear === now.getFullYear() && calMonth === now.getMonth();
+    return calYear === now.getUTCFullYear() && calMonth === now.getUTCMonth();
   };
 
   const prevDate = stepDay(date, -1);
