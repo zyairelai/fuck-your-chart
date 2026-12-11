@@ -321,33 +321,35 @@ export default function Page() {
   const focusedChartRef = useRef(focusedChart);
   focusedChartRef.current = focusedChart;
   const [focusedTimeframe, setFocusedTimeframe] = useState<string | null>(null);
-  const [focusedChartHeikin, setFocusedChartHeikin] = useState(
+  const defaultMainHeikin = chartConfig.charts.chart1.heikin;
+  const defaultFocusedHeikin =
     focusableChartId === "ha-top"
       ? chartConfig.charts.chart2.heikin
       : focusableChartId === "ha-bottom"
       ? chartConfig.charts.chart3.heikin
-      : true,
-  );
+      : true;
+  const [mainHeikin, setMainHeikin] = useState(defaultMainHeikin);
+  const [focusedChartHeikin, setFocusedChartHeikin] = useState(defaultFocusedHeikin);
   const [syncedHaHeikin, setSyncedHaHeikin] = useState(defaultSyncedHaHeikin);
+
+  const resetAllHeikin = useCallback(() => {
+    setMainHeikin(defaultMainHeikin);
+    setFocusedChartHeikin(defaultFocusedHeikin);
+    setSyncedHaHeikin(defaultSyncedHaHeikin);
+  }, [defaultMainHeikin, defaultFocusedHeikin, defaultSyncedHaHeikin]);
 
   const handleToggleFocus = useCallback(() => {
     setFocusedChart((prev) => !prev);
-    // Both focusing and releasing reset timeframes & return 15m to Heikin Ashi
+    // Both focusing and releasing reset timeframes & return all charts to config default candle type
     setFocusedTimeframe(null);
     setSelectedTimeframe(null);
-    setSyncedHaHeikin(defaultSyncedHaHeikin);
-  }, [defaultSyncedHaHeikin]);
+    resetAllHeikin();
+  }, [resetAllHeikin]);
 
   const handleToggleExtend = useCallback(() => {
-    setExpandedHaChart((prev) => {
-      const next = prev === syncedHaId ? null : syncedHaId;
-      // 2-layout mode does not use Raw/HA switch — ensure 15m is Heikin Ashi when extended
-      if (next !== null) {
-        setSyncedHaHeikin(defaultSyncedHaHeikin);
-      }
-      return next;
-    });
-  }, [syncedHaId, defaultSyncedHaHeikin]);
+    setExpandedHaChart((prev) => (prev === syncedHaId ? null : syncedHaId));
+    resetAllHeikin();
+  }, [syncedHaId, resetAllHeikin]);
 
   const rawScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
   const haTopScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
@@ -391,8 +393,9 @@ export default function Page() {
   };
 
   const handleTimeframeChange = (tf: string | null) => {
-    // Reset HTF EMA chips to off whenever the timeframe changes.
+    // Reset HTF EMA chips and return all charts to config default candle mode on TF change.
     const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
+    resetAllHeikin();
     if (maximizedChart !== null) {
       setHtfEnabled(allOff);
       setSingleTimeframe(tf);
@@ -438,6 +441,7 @@ export default function Page() {
   const handleToggleMaximize = (chartId: "main" | "ha-top" | "ha-bottom") => {
     const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
     setHtfEnabled(allOff);
+    resetAllHeikin();
     if (maximizedChart === chartId) {
       setMaximizedChart(null);
       setSingleTimeframe(null);
@@ -447,59 +451,64 @@ export default function Page() {
     }
   };
 
-  const handleChartDoubleClick = (chartId: "main" | "ha-top" | "ha-bottom") => {
+  // Double-clicking empty space exits 1-layout (full) mode back to normal.
+  const handleChartDoubleClick = () => {
     if (maximizedChartRef.current !== null) {
-      // In 1-layout mode: double-clicking exits back to normal
       setMaximizedChart(null);
       setSingleTimeframe(null);
       setHtfEnabled({ "15m200": false, "1h200": false, "4h200": false });
-      return;
+      resetAllHeikin();
     }
-    if (chartId === "main") {
-      if (expandedHaChartRef.current !== null) {
-        // In 2-layout mode: double-clicking main switches back to 3-layout instead of mirroring
-        setExpandedHaChart(null);
-      } else {
-        // In 3-layout mode: toggle side-by-side mirroring
-        toggleLayout();
-      }
-      return;
-    }
-    if (chartId === focusableChartId) {
-      // Non-synchro chart (3m): double-click toggles Heikin Ashi <-> Raw
-      setFocusedChartHeikin((prev) => !prev);
-      return;
-    }
-    // Synchro HA chart (15m):
-    if (expandedHaChartRef.current !== null) {
-      // In 2-layout mode: double-click returns to 3-layout
-      setExpandedHaChart(null);
-      return;
-    }
-    // In 3-layout mode: double-click swaps HA <-> Raw
-    setSyncedHaHeikin((prev) => !prev);
   };
   const [tz, setTz] = useState<TzOffset>(chartConfig.timezone as TzOffset);
   const [switchedLayout, setSwitchedLayout] = useState(chartConfig.charts.chart1.position === "right");
   const [invertedCharts, setInvertedCharts] = useState(false);
+  const activeChartRef = useRef<"main" | "ha-top" | "ha-bottom">("main");
 
-  // Global keyboard shortcuts: Alt+R (reset all 3 scales), Alt+I (invert all 3 charts)
+  const resetAllScales = useCallback(() => {
+    rawResetViewRef.current?.();
+    haTopResetViewRef.current?.();
+    haBottomResetViewRef.current?.();
+  }, []);
+
+  const toggleInverseAll = useCallback(() => {
+    setInvertedCharts((prev) => !prev);
+  }, []);
+
+  // Global keyboard shortcuts: Alt+R (reset active chart scale), Alt+A (reset all 3 scales), Alt+I (invert all 3 charts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.code === "KeyR") {
         e.preventDefault();
-        rawResetViewRef.current?.();
-        haTopResetViewRef.current?.();
-        haBottomResetViewRef.current?.();
+        const target = maximizedChartRef.current ?? activeChartRef.current;
+        if (target === "main") {
+          rawResetViewRef.current?.();
+          if (maximizedChartRef.current === null && selectedTimeframe !== null && mainSyncs) {
+            resetSyncedSiblings("main");
+          }
+        } else if (target === "ha-top") {
+          haTopResetViewRef.current?.();
+          if (maximizedChartRef.current === null && selectedTimeframe !== null && haTopSyncs) {
+            resetSyncedSiblings("ha-top");
+          }
+        } else {
+          haBottomResetViewRef.current?.();
+          if (maximizedChartRef.current === null && selectedTimeframe !== null && haBottomSyncs) {
+            resetSyncedSiblings("ha-bottom");
+          }
+        }
+      } else if (e.code === "KeyA") {
+        e.preventDefault();
+        resetAllScales();
       } else if (e.code === "KeyI") {
         e.preventDefault();
-        setInvertedCharts((prev) => !prev);
+        toggleInverseAll();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [haBottomSyncs, haTopSyncs, mainSyncs, resetAllScales, resetSyncedSiblings, selectedTimeframe, toggleInverseAll]);
   const [levelsEnabledMain, setLevelsEnabledMain] = useState(chartConfig.charts.chart1.levels);
   const [levelsEnabledHaTop, setLevelsEnabledHaTop] = useState(chartConfig.charts.chart2.levels);
   const [levelsEnabledHaBottom, setLevelsEnabledHaBottom] = useState(chartConfig.charts.chart3.levels);
@@ -1217,12 +1226,18 @@ export default function Page() {
         onTakeScreenshot={handleTakeScreenshot}
       />
       <main className={`page${switchedLayout ? " switched" : ""}${maximizedChart ? ` maximized-${maximizedChart}` : ""}`}>
-        <div className="cell chart-main">
+        <div
+          className="cell chart-main"
+          onPointerEnter={() => { activeChartRef.current = "main"; }}
+          onPointerDown={() => { activeChartRef.current = "main"; }}
+        >
           <Chart
             key={`raw-${symbol}-${rawInterval}-${isSynchronized && mainSyncs}`}
             symbol={symbol}
             interval={rawInterval}
-            heikin={chartConfig.charts.chart1.heikin}
+            heikin={mainHeikin}
+            isCandleToggled={mainHeikin !== defaultMainHeikin}
+            onToggleCandle={() => setMainHeikin((prev) => !prev)}
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart1.emas)}
             allowFootprint={false}
@@ -1240,7 +1255,7 @@ export default function Page() {
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
-            onChartDoubleClick={() => handleChartDoubleClick("main")}
+            onChartDoubleClick={handleChartDoubleClick}
             isMaximized={maximizedChart === "main"}
             onToggleMaximize={() => handleToggleMaximize("main")}
             onRegisterScreenshot={(fn) => { rawScreenshotRef.current = fn; }}
@@ -1251,6 +1266,8 @@ export default function Page() {
             onLinkedCrosshair={syncLinkedCrosshair}
             registerResetView={(fn) => { rawResetViewRef.current = fn; }}
             onResetView={isSynchronized && mainSyncs ? () => resetSyncedSiblings("main") : undefined}
+            onResetAllScales={resetAllScales}
+            onToggleInverseAll={toggleInverseAll}
             emaAlerts={alertState.emas.filter((a) => a.chartId === "main" && (!a.interval || a.interval === rawInterval))}
             priceAlerts={alertState.prices}
             allowPriceAlerts={true}
@@ -1261,15 +1278,19 @@ export default function Page() {
             onAlertTriggered={handleAlertTriggered}
             activeAlertItems={activeAlertItems}
             inverted={invertedCharts}
-            scaleMargin={0.2}
+            scaleMargin={maximizedChart === "main" ? 0.08 : 0.2}
             isExtended={maximizedChart === "main"}
             onToggleExtend={() => handleToggleMaximize("main")}
+            isLayoutSwapped={switchedLayout !== (chartConfig.charts.chart1.position === "right")}
+            onToggleSwapLayout={maximizedChart === null ? toggleLayout : undefined}
           />
         </div>
         <div
           className={`cell chart-ha-top ${chartConfig.charts.chart2.position === "bottom" ? "pos-bottom" : "pos-top"}${
             expandedHaChart === "ha-top" ? " expanded-ha" : expandedHaChart === "ha-bottom" ? " collapsed-ha" : ""
           }`}
+          onPointerEnter={() => { activeChartRef.current = "ha-top"; }}
+          onPointerDown={() => { activeChartRef.current = "ha-top"; }}
         >
           <Chart
             key={`ha-top-${symbol}-${topHaInterval}-${isSynchronized && haTopSyncs}`}
@@ -1281,6 +1302,20 @@ export default function Page() {
                 : syncedHaId === "ha-top"
                 ? syncedHaHeikin
                 : chartConfig.charts.chart2.heikin
+            }
+            isCandleToggled={
+              (focusableChartId === "ha-top"
+                ? focusedChartHeikin
+                : syncedHaId === "ha-top"
+                ? syncedHaHeikin
+                : chartConfig.charts.chart2.heikin) !== chartConfig.charts.chart2.heikin
+            }
+            onToggleCandle={
+              focusableChartId === "ha-top"
+                ? () => setFocusedChartHeikin((prev) => !prev)
+                : syncedHaId === "ha-top"
+                ? () => setSyncedHaHeikin((prev) => !prev)
+                : undefined
             }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart2.emas)}
@@ -1295,7 +1330,7 @@ export default function Page() {
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
-            onChartDoubleClick={() => handleChartDoubleClick("ha-top")}
+            onChartDoubleClick={handleChartDoubleClick}
             isMaximized={maximizedChart === "ha-top"}
             onToggleMaximize={() => handleToggleMaximize("ha-top")}
             onRegisterScreenshot={(fn) => { haTopScreenshotRef.current = fn; }}
@@ -1306,6 +1341,8 @@ export default function Page() {
             onLinkedCrosshair={syncLinkedCrosshair}
             registerResetView={(fn) => { haTopResetViewRef.current = fn; }}
             onResetView={isSynchronized && haTopSyncs ? () => resetSyncedSiblings("ha-top") : undefined}
+            onResetAllScales={resetAllScales}
+            onToggleInverseAll={toggleInverseAll}
             isFocused={focusableChartId === "ha-top" ? focusedChart : undefined}
             onToggleFocus={focusableChartId === "ha-top" ? handleToggleFocus : undefined}
             emaAlerts={alertState.emas.filter((a) => a.chartId === "ha-top" && (!a.interval || a.interval === topHaInterval))}
@@ -1332,6 +1369,8 @@ export default function Page() {
           className={`cell chart-ha-bottom ${chartConfig.charts.chart3.position === "top" ? "pos-top" : "pos-bottom"}${
             expandedHaChart === "ha-bottom" ? " expanded-ha" : expandedHaChart === "ha-top" ? " collapsed-ha" : ""
           }`}
+          onPointerEnter={() => { activeChartRef.current = "ha-bottom"; }}
+          onPointerDown={() => { activeChartRef.current = "ha-bottom"; }}
         >
           <Chart
             key={`ha-bottom-${symbol}-${haBottomInterval}-${isSynchronized && haBottomSyncs}`}
@@ -1343,6 +1382,20 @@ export default function Page() {
                 : syncedHaId === "ha-bottom"
                 ? syncedHaHeikin
                 : chartConfig.charts.chart3.heikin
+            }
+            isCandleToggled={
+              (focusableChartId === "ha-bottom"
+                ? focusedChartHeikin
+                : syncedHaId === "ha-bottom"
+                ? syncedHaHeikin
+                : chartConfig.charts.chart3.heikin) !== chartConfig.charts.chart3.heikin
+            }
+            onToggleCandle={
+              focusableChartId === "ha-bottom"
+                ? () => setFocusedChartHeikin((prev) => !prev)
+                : syncedHaId === "ha-bottom"
+                ? () => setSyncedHaHeikin((prev) => !prev)
+                : undefined
             }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart3.emas)}
@@ -1357,7 +1410,7 @@ export default function Page() {
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
-            onChartDoubleClick={() => handleChartDoubleClick("ha-bottom")}
+            onChartDoubleClick={handleChartDoubleClick}
             isMaximized={maximizedChart === "ha-bottom"}
             onToggleMaximize={() => handleToggleMaximize("ha-bottom")}
             onRegisterScreenshot={(fn) => { haBottomScreenshotRef.current = fn; }}
@@ -1368,6 +1421,8 @@ export default function Page() {
             onLinkedCrosshair={syncLinkedCrosshair}
             registerResetView={(fn) => { haBottomResetViewRef.current = fn; }}
             onResetView={isSynchronized && haBottomSyncs ? () => resetSyncedSiblings("ha-bottom") : undefined}
+            onResetAllScales={resetAllScales}
+            onToggleInverseAll={toggleInverseAll}
             isFocused={focusableChartId === "ha-bottom" ? focusedChart : undefined}
             onToggleFocus={focusableChartId === "ha-bottom" ? handleToggleFocus : undefined}
             emaAlerts={alertState.emas.filter((a) => a.chartId === "ha-bottom" && (!a.interval || a.interval === haBottomInterval))}

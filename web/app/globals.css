@@ -448,9 +448,18 @@ body {
 /* Maximize button inside chart cell — kept for reference, button removed from UI */
 .chart-maximize-btn { display: none; }
 
-/* Extend / 1-layout expand button inside chart header (top-right) */
-.chart-extend-btn {
+/* Right-aligned action buttons inside chart header (candle toggle + [] expand) */
+.cell-header-actions {
   margin-left: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chart-candle-btn,
+.chart-extend-btn,
+.chart-swap-btn {
   flex: 0 0 auto;
   width: 28px;
   height: 18px;
@@ -466,13 +475,22 @@ body {
   user-select: none;
 }
 
-.chart-extend-btn:hover {
+.chart-candle-btn {
+  width: 24px;
+  color: #787b86;
+}
+
+.chart-candle-btn:hover,
+.chart-extend-btn:hover,
+.chart-swap-btn:hover {
   background-color: #252a37;
   border-color: #2962ff;
   color: #ffffff;
 }
 
-.chart-extend-btn.active {
+.chart-candle-btn.active,
+.chart-extend-btn.active,
+.chart-swap-btn.active {
   border-color: #2962ff;
   background-color: rgba(41, 98, 255, 0.18);
   color: #2962ff;
@@ -946,6 +964,20 @@ body {
 
 .context-menu-item svg {
   flex-shrink: 0;
+}
+
+.context-menu-shortcut {
+  margin-left: auto;
+  padding-left: 18px;
+  font-size: 10px;
+  font-weight: 500;
+  color: #787b86;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.context-menu-item:hover .context-menu-shortcut {
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .context-menu-edit-form {

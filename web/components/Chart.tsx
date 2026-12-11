@@ -500,6 +500,10 @@ interface Props {
   onToggleMaximize?: () => void;
   /** Called after "Reset Price Scale" so the caller can reset sibling charts too. */
   onResetView?: () => void;
+  /** Called when "Reset All Scale" is clicked in the context menu. */
+  onResetAllScales?: () => void;
+  /** Called when "Inverse All Chart" is clicked in the context menu. */
+  onToggleInverseAll?: () => void;
   /** Called on mount/unmount so the parent can invoke resetView() imperatively on a sibling. */
   registerResetView?: (fn: (() => void) | null) => void;
 
@@ -528,6 +532,14 @@ interface Props {
   /** Extend/collapse 2-layout button (only shown on the 15m chart, bottom-left). */
   isExtended?: boolean;
   onToggleExtend?: () => void;
+  /** True when candle mode has been toggled away from the chart's config default. */
+  isCandleToggled?: boolean;
+  /** Called when the header candle toggle button is clicked. */
+  onToggleCandle?: () => void;
+  /** True when side-by-side layout is swapped away from config default (5m chart only). */
+  isLayoutSwapped?: boolean;
+  /** Called when the header left/right swap button is clicked (5m chart only). */
+  onToggleSwapLayout?: () => void;
 }
 
 export default function Chart({
@@ -562,6 +574,8 @@ export default function Chart({
   isMaximized = false,
   onToggleMaximize,
   onResetView,
+  onResetAllScales,
+  onToggleInverseAll,
   registerResetView,
   emaAlerts,
   priceAlerts,
@@ -578,6 +592,10 @@ export default function Chart({
   scaleMargin = 0.08,
   isExtended = false,
   onToggleExtend,
+  isCandleToggled = false,
+  onToggleCandle,
+  isLayoutSwapped = false,
+  onToggleSwapLayout,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -2581,23 +2599,69 @@ export default function Chart({
             </div>
           </div>
         </div>
-        {onToggleExtend && (
-          <button
-            type="button"
-            className={`chart-extend-btn${isExtended ? " active" : ""}`}
-            title={isExtended ? "Exit expanded view" : "Expand chart"}
-            aria-label={isExtended ? "Exit expanded view" : "Expand chart"}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleExtend();
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <svg width="15" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" />
-              <path d="M15 5h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2" />
-            </svg>
-          </button>
+        {(onToggleCandle || onToggleExtend || onToggleSwapLayout) && (
+          <div className="cell-header-actions">
+            {onToggleCandle && (
+              <button
+                type="button"
+                className={`chart-candle-btn${isCandleToggled ? " active" : ""}`}
+                title={heikin ? "Switch to Raw candles" : "Switch to Heikin Ashi"}
+                aria-label={heikin ? "Switch to Raw candles" : "Switch to Heikin Ashi"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCandle();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="8" y1="3" x2="8" y2="6" />
+                  <rect x="5" y="6" width="6" height="11" rx="1" />
+                  <line x1="8" y1="17" x2="8" y2="21" />
+                  <line x1="16" y1="5" x2="16" y2="9" />
+                  <rect x="13" y="9" width="6" height="8" rx="1" />
+                  <line x1="16" y1="17" x2="16" y2="20" />
+                </svg>
+              </button>
+            )}
+            {onToggleExtend && (
+              <button
+                type="button"
+                className={`chart-extend-btn${isExtended ? " active" : ""}`}
+                title={isExtended ? "Exit expanded view" : "Expand chart"}
+                aria-label={isExtended ? "Exit expanded view" : "Expand chart"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleExtend();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <svg width="15" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" />
+                  <path d="M15 5h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2" />
+                </svg>
+              </button>
+            )}
+            {onToggleSwapLayout && (
+              <button
+                type="button"
+                className={`chart-swap-btn${isLayoutSwapped ? " active" : ""}`}
+                title="Swap left/right layout"
+                aria-label="Swap left/right layout"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleSwapLayout();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <svg width="14" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M16 3l4 4-4 4" />
+                  <path d="M20 7H4" />
+                  <path d="M8 21l-4-4 4-4" />
+                  <path d="M4 17h16" />
+                </svg>
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -2665,7 +2729,40 @@ export default function Chart({
               <path d="M3 12a9 9 0 1 0 3-6.7" />
               <polyline points="3 4 3 9 8 9" />
             </svg>
-            Reset Price Scale
+            <span>Reset Price Scale</span>
+            <span className="context-menu-shortcut">Alt + R</span>
+          </button>
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              if (onResetAllScales) {
+                onResetAllScales();
+              } else {
+                resetView();
+              }
+              setContextMenu(null);
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7" />
+              <polyline points="3 4 3 9 8 9" />
+            </svg>
+            <span>Reset All Scale</span>
+            <span className="context-menu-shortcut">Alt + A</span>
+          </button>
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              onToggleInverseAll?.();
+              setContextMenu(null);
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M7 16V4m0 0L3 8m4-4l4 4" />
+              <path d="M17 8v12m0 0l4-4m-4 4l-4-4" />
+            </svg>
+            <span>Inverse All Chart</span>
+            <span className="context-menu-shortcut">Alt + I</span>
           </button>
           {/* EMA Alert */}
           {contextMenu.emaContext && (onSetEmaAlertRef.current || onCancelEmaAlertRef.current) && (
