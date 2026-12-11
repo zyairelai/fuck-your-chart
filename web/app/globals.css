@@ -448,7 +448,7 @@ body {
 /* Maximize button inside chart cell — kept for reference, button removed from UI */
 .chart-maximize-btn { display: none; }
 
-/* Right-aligned action buttons inside chart header (candle toggle + [] expand) */
+/* Right-aligned action buttons inside chart header ([] expand + swap) */
 .cell-header-actions {
   margin-left: auto;
   flex: 0 0 auto;
@@ -457,7 +457,6 @@ body {
   gap: 4px;
 }
 
-.chart-candle-btn,
 .chart-extend-btn,
 .chart-swap-btn {
   flex: 0 0 auto;
@@ -475,12 +474,6 @@ body {
   user-select: none;
 }
 
-.chart-candle-btn {
-  width: 24px;
-  color: #787b86;
-}
-
-.chart-candle-btn:hover,
 .chart-extend-btn:hover,
 .chart-swap-btn:hover {
   background-color: #252a37;
@@ -488,7 +481,6 @@ body {
   color: #ffffff;
 }
 
-.chart-candle-btn.active,
 .chart-extend-btn.active,
 .chart-swap-btn.active {
   border-color: #2962ff;

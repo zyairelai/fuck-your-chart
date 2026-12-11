@@ -532,10 +532,6 @@ interface Props {
   /** Extend/collapse 2-layout button (only shown on the 15m chart, bottom-left). */
   isExtended?: boolean;
   onToggleExtend?: () => void;
-  /** True when candle mode has been toggled away from the chart's config default. */
-  isCandleToggled?: boolean;
-  /** Called when the header candle toggle button is clicked. */
-  onToggleCandle?: () => void;
   /** True when side-by-side layout is swapped away from config default (5m chart only). */
   isLayoutSwapped?: boolean;
   /** Called when the header left/right swap button is clicked (5m chart only). */
@@ -592,8 +588,6 @@ export default function Chart({
   scaleMargin = 0.08,
   isExtended = false,
   onToggleExtend,
-  isCandleToggled = false,
-  onToggleCandle,
   isLayoutSwapped = false,
   onToggleSwapLayout,
 }: Props) {
@@ -2599,30 +2593,8 @@ export default function Chart({
             </div>
           </div>
         </div>
-        {(onToggleCandle || onToggleExtend || onToggleSwapLayout) && (
+        {(onToggleExtend || onToggleSwapLayout) && (
           <div className="cell-header-actions">
-            {onToggleCandle && (
-              <button
-                type="button"
-                className={`chart-candle-btn${isCandleToggled ? " active" : ""}`}
-                title={heikin ? "Switch to Raw candles" : "Switch to Heikin Ashi"}
-                aria-label={heikin ? "Switch to Raw candles" : "Switch to Heikin Ashi"}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleCandle();
-                }}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="8" y1="3" x2="8" y2="6" />
-                  <rect x="5" y="6" width="6" height="11" rx="1" />
-                  <line x1="8" y1="17" x2="8" y2="21" />
-                  <line x1="16" y1="5" x2="16" y2="9" />
-                  <rect x="13" y="9" width="6" height="8" rx="1" />
-                  <line x1="16" y1="17" x2="16" y2="20" />
-                </svg>
-              </button>
-            )}
             {onToggleExtend && (
               <button
                 type="button"

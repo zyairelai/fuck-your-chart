@@ -451,14 +451,17 @@ export default function Page() {
     }
   };
 
-  // Double-clicking empty space exits 1-layout (full) mode back to normal.
-  const handleChartDoubleClick = () => {
-    if (maximizedChartRef.current !== null) {
-      setMaximizedChart(null);
-      setSingleTimeframe(null);
-      setHtfEnabled({ "15m200": false, "1h200": false, "4h200": false });
-      resetAllHeikin();
+  // Double-clicking empty space toggles Heikin Ashi <-> Raw on any chart (including in 1-layout mode).
+  const handleChartDoubleClick = (chartId: "main" | "ha-top" | "ha-bottom") => {
+    if (chartId === "main") {
+      setMainHeikin((prev) => !prev);
+      return;
     }
+    if (chartId === focusableChartId) {
+      setFocusedChartHeikin((prev) => !prev);
+      return;
+    }
+    setSyncedHaHeikin((prev) => !prev);
   };
   const [tz, setTz] = useState<TzOffset>(chartConfig.timezone as TzOffset);
   const [switchedLayout, setSwitchedLayout] = useState(chartConfig.charts.chart1.position === "right");
@@ -1236,8 +1239,6 @@ export default function Page() {
             symbol={symbol}
             interval={rawInterval}
             heikin={mainHeikin}
-            isCandleToggled={mainHeikin !== defaultMainHeikin}
-            onToggleCandle={() => setMainHeikin((prev) => !prev)}
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart1.emas)}
             allowFootprint={false}
@@ -1255,7 +1256,7 @@ export default function Page() {
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
-            onChartDoubleClick={handleChartDoubleClick}
+            onChartDoubleClick={() => handleChartDoubleClick("main")}
             isMaximized={maximizedChart === "main"}
             onToggleMaximize={() => handleToggleMaximize("main")}
             onRegisterScreenshot={(fn) => { rawScreenshotRef.current = fn; }}
@@ -1303,20 +1304,6 @@ export default function Page() {
                 ? syncedHaHeikin
                 : chartConfig.charts.chart2.heikin
             }
-            isCandleToggled={
-              (focusableChartId === "ha-top"
-                ? focusedChartHeikin
-                : syncedHaId === "ha-top"
-                ? syncedHaHeikin
-                : chartConfig.charts.chart2.heikin) !== chartConfig.charts.chart2.heikin
-            }
-            onToggleCandle={
-              focusableChartId === "ha-top"
-                ? () => setFocusedChartHeikin((prev) => !prev)
-                : syncedHaId === "ha-top"
-                ? () => setSyncedHaHeikin((prev) => !prev)
-                : undefined
-            }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart2.emas)}
             allowFootprint={false}
@@ -1330,7 +1317,7 @@ export default function Page() {
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
-            onChartDoubleClick={handleChartDoubleClick}
+            onChartDoubleClick={() => handleChartDoubleClick("ha-top")}
             isMaximized={maximizedChart === "ha-top"}
             onToggleMaximize={() => handleToggleMaximize("ha-top")}
             onRegisterScreenshot={(fn) => { haTopScreenshotRef.current = fn; }}
@@ -1383,20 +1370,6 @@ export default function Page() {
                 ? syncedHaHeikin
                 : chartConfig.charts.chart3.heikin
             }
-            isCandleToggled={
-              (focusableChartId === "ha-bottom"
-                ? focusedChartHeikin
-                : syncedHaId === "ha-bottom"
-                ? syncedHaHeikin
-                : chartConfig.charts.chart3.heikin) !== chartConfig.charts.chart3.heikin
-            }
-            onToggleCandle={
-              focusableChartId === "ha-bottom"
-                ? () => setFocusedChartHeikin((prev) => !prev)
-                : syncedHaId === "ha-bottom"
-                ? () => setSyncedHaHeikin((prev) => !prev)
-                : undefined
-            }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart3.emas)}
             allowFootprint={false}
@@ -1410,7 +1383,7 @@ export default function Page() {
             customLevels={customLevels}
             onDeleteCustomLevel={onDeleteCustomLevel}
             onEditCustomLevel={onEditCustomLevel}
-            onChartDoubleClick={handleChartDoubleClick}
+            onChartDoubleClick={() => handleChartDoubleClick("ha-bottom")}
             isMaximized={maximizedChart === "ha-bottom"}
             onToggleMaximize={() => handleToggleMaximize("ha-bottom")}
             onRegisterScreenshot={(fn) => { haBottomScreenshotRef.current = fn; }}
