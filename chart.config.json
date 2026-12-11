@@ -37,7 +37,7 @@
       "synchro": false,
       "interval": "3m",
       "heikin": true,
-      "levels": true,
+      "levels": false,
       "emas": {
         "10": true,
         "20": true,
