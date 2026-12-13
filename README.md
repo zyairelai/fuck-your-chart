@@ -1,6 +1,6 @@
 # fuck-your-chart
 
-Three live BTC/USDT Futures charts in a single Docker container on `localhost:8000` (with static Binance fallback). Inspired by the layout of [OpenTerminal](https://github.com/ErTasselli/OpenTerminal) — stripped down to three charts, horizontal liquidity levels, footprint delta, and voice alerts.
+Three live BTC/USDT Futures charts in a single Docker container on `localhost:8000` (with static GitHub Pages fallback). Inspired by the layout of [OpenTerminal](https://github.com/ErTasselli/OpenTerminal) — stripped down to three synchronized charts, horizontal liquidity levels, 4H session highs/lows, and voice alerts.
 
 | Layer | Stack |
 |---|---|
@@ -22,39 +22,50 @@ Open: <http://localhost:8000>
 
 Default layout, timeframes, indicators, and level toggles are configured in [`chart.config.json`](./chart.config.json):
 
-- **`symbol` / `timezone`**: default pair (`BTCUSDT`) and UTC offset (`8` = UTC+8).
+- **`symbol` / `timezone`**: default pair (`BTCUSDT`) and UTC offset (`8` = UTC+8, adjustable via the bottom-right TZ selector).
 - **`defaultLayout`**:
   - `twoPanelDefault`: start in 2-panel or 3-panel layout.
-  - `focused`: start with the non-synced chart (`1h`) locked (`🔒`) to receive top-bar TF changes.
-- **`levels`**: default states for `weekend`, `weekly` (PWHLM), `monday`, `pdhlm`, `25/75`, and `p4hl`.
-- **`charts` (`chart1`, `chart2`, `chart3`)**: per-panel `position` (`left`/`right` or `top`/`bottom`), `synchro`, `interval`, `heikin`, `levels`, `delta`, `emas`, and `htfEmas` (`3m200`, `15m200`, `1h200`, `4h200`).
+  - `focused`: start with the non-synced chart (`3m`) locked (`🔒`) to receive top-bar timeframe changes.
+- **`levels`**: default states for `weekend`, `weekly` (PWHLM), `monday`, `pdhlm`, and `25/75`.
+- **`charts` (`chart1`, `chart2`, `chart3`)**: per-panel `position` (`left`/`right` or `top`/`bottom`), `synchro`, `interval`, `heikin`, `levels`, `delta`, `emas` (`10`, `20`, `50`, `200`), and `htfEmas` (`15m200`, `1h200`, `4h200`).
 
-## Default Layout & Controls
+## Layout & Controls
 
-- **Right (`chart1`, full height):** `5m` Raw candles with Footprint Delta, EMA `10 / 20 / 50 / 200`, HTF 200 EMA chips (`3m | 15m | 1h | 4h`), and active alerts list (bottom-left, above delta).
-- **Top Left (`chart2`):** `1h` Heikin Ashi with clickable `🔓` / `🔒` focus toggle before `BTCUSDT`.
-- **Bottom Left (`chart3`):** `15m` Heikin Ashi synced (`synchro: true`) with `5m`.
+- **Main (`chart1`, full height):** `5m` Raw candles with EMA `10 / 20 / 50 / 200`, HTF 200 EMA chips (`15m | 1h | 4h`), active alerts list (bottom-left), `[]` 1-layout expand button, and `⇄` left/right layout swap button.
+- **Non-synced (`chart2`):** `3m` Heikin Ashi with clickable `🔓` / `🔒` focus lock before `BTCUSDT`, `Level` toggle, and `[]` 1-layout expand button.
+- **Synced HA (`chart3`):** `15m` Heikin Ashi (`synchro: true`), `Level` toggle, and `[]` 2-layout extend button (`15m + 5m`).
 
-### Mouse & Header Interactions
-- **Double-click blank space:**
-  - **`5m` (`chart1`):** exits 2-layout back to 3-layout, or mirrors left/right columns when in 3-layout.
-  - **`15m` (`synchro` HA):** expands to 2-layout (`15m + 5m`) or collapses back to 3-layout.
-  - **`1h` (non-synced chart):** toggles **Heikin Ashi ↔ Raw** candlesticks in-place.
-- **Double-click a level line:** copies its price to clipboard.
-- **Right-click:**
-  - Reset Price Scale (syncs siblings when in top-bar TF sync mode).
-  - Set/Cancel **50 EMA** or **200 EMA** alert on any chart & timeframe.
-  - Set/Cancel **Price Level** alert on `chart1` (zones or custom `Liquidity Pool` lines), plus Edit/Remove custom levels.
-- **Crosshair hover:** all three charts share vertical time-aligned crosshair snapping (floored to the enclosing candle).
+### Top Bar Controls
+- **Bell (`🔔`):** Toggles 5-minute candle close chime alert.
+- **Camera:** Takes a full-page chart screenshot (excluding the top bar) and downloads a PNG.
+- **UTC+0 Calendar (`< YYYY-MM-DD >`):** Reference date for horizontal levels (resets at `00:00 UTC` = `08:00 AM UTC+8`).
+- **Timeframes (`1m`–`1D`):**
+  - When `3m` is **locked (`🔒`)** in 3-layout: switches `3m` alone and auto-turns `Level` off (restoring its prior `Level` state when deselected).
+  - When `3m` is **unlocked (`🔓`)** or in **2-layout**: syncs `5m` and `15m` together (timeframes + pan/zoom).
+  - In **1-layout**: switches that maximized chart's timeframe directly.
+- **Level Toggles:** `Weekend`, `PWHLM`, `Monday`, `PDHLM`, `25%/75%`, plus 4H Session High/Low toggles (`04-08`, `08-12`, `12-16`, `16-20` in UTC+8, adjusting dynamically with the TZ selector).
+- **Custom Levels (`Pool` + Red/Yellow/Green dots):** Color selector for drawing custom horizontal `Liquidity Pool` price lines on the chart (not trading signals).
+
+### Mouse, Header & Keyboard Interactions
+- **Double-click blank space:** Toggles **Heikin Ashi ↔ Raw** on any chart (works in 3-layout, 2-layout, and 1-layout modes). Changing timeframe, expanding/exiting layout (`[]`), or locking/unlocking `3m` resets all charts back to their `chart.config.json` candle defaults.
+- **Double-click a horizontal level line (≤ 12px):** Copies the rounded price to clipboard.
+- **`[]` header button:** Expands/exits 1-layout full screen on `5m` / `3m`, or 2-layout (`15m + 5m`) on `15m`.
+- **`⇄` header button (`5m` only):** Swaps left/right panel sides.
+- **Right-click menu:**
+  - `Reset Price Scale` (`Alt + R`) — resets the active/hovered chart's price scale (and synced siblings when synchronized).
+  - `Reset All Scale` (`Alt + A`) — resets all 3 charts' price scales.
+  - `Inverse All Chart` (`Alt + I`) — inverts all 3 charts.
+  - Proximity items: right-clicking near a `50` or `200` EMA shows **Set/Cancel EMA Alert**; right-clicking near a level line on `5m` shows **Set/Cancel Price Alert**; right-clicking near a custom level line shows inline **Edit Price** (`Enter`/`Escape`) and **Delete**.
+- **Crosshair hover:** All visible charts share vertical time-aligned crosshair snapping.
 
 ## How Live Updates & Persistence Work
 
-- **REST Polling (no WebSocket):** Initial chart load fetches 1,000 Binance Futures klines (cached briefly on Express to keep TF switching instant), then polls every **2 seconds** aligned to even second marks (`:00, :02, :04, ...`) to update the live candle, EMAs, delta, and active alerts.
+- **REST Polling (no WebSocket):** Initial chart load fetches 1,000 Binance Futures klines (cached briefly on Express to keep TF switching instant), then polls every **2 seconds** aligned to even second marks (`:00, :02, :04, ...`) to update the live candle, EMAs, and active alerts.
 - **Levels & Auto-Refresh:**
   - `PDHLM` & `25%/75%`: previous closed 1D candle.
   - `PWHLM`: previous closed 1W candle (High, Low, Mid).
   - `Weekend` / `Monday`: Saturday–Sunday range / Monday range.
-  - `P4HL`: previous closed 4H Mother Bar (walks backwards past inside bars starting from `[-2]`), automatically recalculated 5s after every 4H close (`xx:00:05` UTC).
+  - `4H Sessions`: Sydney, Asia, Frankfurt, and London 4H session High/Low ranges, automatically refreshed 5s after each 4H close (`xx:00:05` UTC).
 - **Cross-browser state & UTC 00:00 reset:** Line toggles (`settings.json`) and custom levels (`custom-levels.json`) persist across browsers/tabs on the server and automatically reset every day at **UTC 00:00**.
 - **Voice Alerts:** Triggered alerts play a female TTS announcement (*"5 minute touching 50 E. M. A."*, *"Price touching Previous 4H Low"*, etc.) and auto-remove once fired.
 
