@@ -1270,11 +1270,15 @@ export default function Page() {
             onResetView={isSynchronized && mainSyncs ? () => resetSyncedSiblings("main") : undefined}
             onResetAllScales={resetAllScales}
             onToggleInverseAll={toggleInverseAll}
-            emaAlerts={alertState.emas.filter((a) => a.chartId === "main" && (!a.interval || a.interval === rawInterval))}
+            emaAlerts={alertState.emas.filter(
+              (a) =>
+                a.chartId === "main" &&
+                (!a.interval || a.interval === rawInterval || a.interval === "15m" || a.interval === "1h" || a.interval === "4h"),
+            )}
             priceAlerts={alertState.prices}
             allowPriceAlerts={true}
-            onSetEmaAlert={(period) => handleSetEmaAlert("main", rawInterval, period)}
-            onCancelEmaAlert={(period) => handleCancelEmaAlert("main", rawInterval, period)}
+            onSetEmaAlert={(period, emaInterval) => handleSetEmaAlert("main", emaInterval ?? rawInterval, period)}
+            onCancelEmaAlert={(period, emaInterval) => handleCancelEmaAlert("main", emaInterval ?? rawInterval, period)}
             onSetPriceAlert={handleSetPriceAlert}
             onCancelPriceAlert={handleCancelPriceAlert}
             onAlertTriggered={handleAlertTriggered}

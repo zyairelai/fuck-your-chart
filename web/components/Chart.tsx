@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   createChart,
   CandlestickSeries,
@@ -428,7 +428,9 @@ export interface HtfEmaConfig {
   period: number;
   color: string;
   label: string;
-  extraPeriods?: { period: number; color: string; lineWidth?: number }[];
+  alertInterval: HtfInterval;
+  alertPeriod: number;
+  extraPeriods?: { period: number; color: string; lineWidth?: number; alertInterval: HtfInterval; alertPeriod: number }[];
 }
 export const HTF_EMA_CONFIGS: HtfEmaConfig[] = [
   {
@@ -437,10 +439,12 @@ export const HTF_EMA_CONFIGS: HtfEmaConfig[] = [
     period: 150,
     color: "#26c6da",
     label: "15m",
-    extraPeriods: [{ period: 600, color: "#ab47bc", lineWidth: 2 }],
+    alertInterval: "15m",
+    alertPeriod: 50,
+    extraPeriods: [{ period: 600, color: "#ab47bc", lineWidth: 2, alertInterval: "15m", alertPeriod: 200 }],
   },
-  { key: "1h200", interval: "1h", period: 200, color: "#ffffff", label: "1h" },
-  { key: "4h200", interval: "4h", period: 200, color: "#ffffff", label: "4h" },
+  { key: "1h200", interval: "1h", period: 200, color: "#ffffff", label: "1h", alertInterval: "1h", alertPeriod: 200 },
+  { key: "4h200", interval: "4h", period: 200, color: "#ffffff", label: "4h", alertInterval: "4h", alertPeriod: 200 },
 ];
 export const HTF_INTERVAL_STEP: Record<HtfInterval, number> = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 
@@ -514,8 +518,8 @@ interface Props {
   priceAlerts?: PriceAlert[];
   /** True when this chart should show price-level alert options in the context menu. */
   allowPriceAlerts?: boolean;
-  onSetEmaAlert?: (period: number) => void;
-  onCancelEmaAlert?: (period: number) => void;
+  onSetEmaAlert?: (period: number, emaInterval?: string) => void;
+  onCancelEmaAlert?: (period: number, emaInterval?: string) => void;
   onSetPriceAlert?: (price: number, label: string) => void;
   onCancelPriceAlert?: (price: number) => void;
   /** Fired when an alert level is touched; parent plays TTS and removes the alert. */
@@ -649,6 +653,10 @@ export default function Chart({
   // ---- Alert refs ----
   /** Live EMA value for each period (last bar, including live candle). Updated in paintEmas. */
   const currentEmaValuesRef = useRef<Map<number, number>>(new Map());
+  const emaSeriesValuesRef = useRef<Map<number, number[]>>(new Map());
+  /** Live HTF EMA values keyed by "${alertInterval}-${alertPeriod}" (e.g. "15m-50", "15m-200", "1h-200", "4h-200"). */
+  const currentHtfEmaValuesRef = useRef<Map<string, number>>(new Map());
+  const htfEmaSeriesValuesRef = useRef<Map<string, number[]>>(new Map());
   /** Active EMA alerts for this chart (kept in sync with the emaAlerts prop). */
   const emaAlertsRef = useRef<EmaAlert[]>(emaAlerts ?? []);
   emaAlertsRef.current = emaAlerts ?? [];
@@ -759,10 +767,24 @@ export default function Chart({
     x: number;
     y: number;
     customLevel?: CustomLevel | null;
-    emaContext?: { period: number; hasAlert: boolean; interval: string } | null;
+    emaContexts?: { period: number; hasAlert: boolean; interval: string }[];
     priceContext?: { price: number; hasAlert: boolean; label: string } | null;
   } | null>(null);
   const [editingLevel, setEditingLevel] = useState(false);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = contextMenuRef.current;
+    if (!contextMenu || !el) return;
+    const rect = el.getBoundingClientRect();
+    const pad = 8;
+    const maxLeft = Math.max(pad, window.innerWidth - rect.width - pad);
+    const maxTop = Math.max(pad, window.innerHeight - rect.height - pad);
+    const left = Math.max(pad, Math.min(contextMenu.x, maxLeft));
+    const top = Math.max(pad, Math.min(contextMenu.y, maxTop));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }, [contextMenu, editingLevel]);
   const [editPriceInput, setEditPriceInput] = useState("");
 
   /** Currently-selected display timezone — comes from the top bar. */
@@ -987,10 +1009,12 @@ export default function Chart({
       const line = emaRefs.current[i];
       if (bars.length === 0) {
         lastClosedEmaRef.current.delete(period);
+        emaSeriesValuesRef.current.delete(period);
         line?.setData([]);
         continue;
       }
       const smoothed = ema(values, period);
+      emaSeriesValuesRef.current.set(period, smoothed);
       const closedEma = smoothed[closedIdx] ?? smoothed[smoothed.length - 1]!;
       lastClosedEmaRef.current.set(period, closedEma);
       // Track the live (last-bar) EMA value for alert proximity checks.
@@ -1090,17 +1114,44 @@ export default function Chart({
     const chartBars = displayCacheRef.current;
     if (!htfEnabledRef.current[cfg.key] || htfBars.length === 0 || chartBars.length === 0) {
       line.setData([]);
-      for (const extraLine of extras) extraLine.setData([]);
+      currentHtfEmaValuesRef.current.delete(`${cfg.alertInterval}-${cfg.alertPeriod}`);
+      htfEmaSeriesValuesRef.current.delete(`${cfg.alertInterval}-${cfg.alertPeriod}`);
+      for (let i = 0; i < extras.length; i++) {
+        extras[i]!.setData([]);
+        const extraCfg = cfg.extraPeriods?.[i];
+        if (extraCfg) {
+          currentHtfEmaValuesRef.current.delete(`${extraCfg.alertInterval}-${extraCfg.alertPeriod}`);
+          htfEmaSeriesValuesRef.current.delete(`${extraCfg.alertInterval}-${extraCfg.alertPeriod}`);
+        }
+      }
       return;
     }
     const step = HTF_INTERVAL_STEP[cfg.interval];
-    line.setData(mapHtfEmaToChartTime(htfBars, cfg.period, chartBars, step));
+    const primaryPts = mapHtfEmaToChartTime(htfBars, cfg.period, chartBars, step);
+    line.setData(primaryPts);
+    const primaryKey = `${cfg.alertInterval}-${cfg.alertPeriod}`;
+    if (primaryPts.length > 0) {
+      currentHtfEmaValuesRef.current.set(primaryKey, primaryPts[primaryPts.length - 1]!.value);
+      htfEmaSeriesValuesRef.current.set(primaryKey, primaryPts.map((p) => p.value));
+    } else {
+      currentHtfEmaValuesRef.current.delete(primaryKey);
+      htfEmaSeriesValuesRef.current.delete(primaryKey);
+    }
     if (cfg.extraPeriods) {
       for (let i = 0; i < cfg.extraPeriods.length; i++) {
         const extraCfg = cfg.extraPeriods[i]!;
         const extraLine = extras[i];
         if (extraLine) {
-          extraLine.setData(mapHtfEmaToChartTime(htfBars, extraCfg.period, chartBars, step));
+          const extraPts = mapHtfEmaToChartTime(htfBars, extraCfg.period, chartBars, step);
+          extraLine.setData(extraPts);
+          const extraKey = `${extraCfg.alertInterval}-${extraCfg.alertPeriod}`;
+          if (extraPts.length > 0) {
+            currentHtfEmaValuesRef.current.set(extraKey, extraPts[extraPts.length - 1]!.value);
+            htfEmaSeriesValuesRef.current.set(extraKey, extraPts.map((p) => p.value));
+          } else {
+            currentHtfEmaValuesRef.current.delete(extraKey);
+            htfEmaSeriesValuesRef.current.delete(extraKey);
+          }
         }
       }
     }
@@ -1430,10 +1481,13 @@ export default function Chart({
         if (!activeIds.has(id)) firedAlertIdsRef.current.delete(id);
       }
 
-      // EMA alerts — check if the live candle's range covers the EMA level
+      // EMA alerts — check if the live candle's range covers the EMA level (chart EMAs + enabled HTF EMAs)
       for (const alert of emaAlertsRef.current) {
         if (firedAlertIdsRef.current.has(alert.id)) continue;
-        const emaVal = currentEmaValuesRef.current.get(alert.period);
+        const isChartEma = !alert.interval || alert.interval === interval;
+        const emaVal = isChartEma
+          ? currentEmaValuesRef.current.get(alert.period)
+          : currentHtfEmaValuesRef.current.get(`${alert.interval}-${alert.period}`);
         if (emaVal == null) continue;
         if (liveDisplay.low <= emaVal && emaVal <= liveDisplay.high) {
           firedAlertIdsRef.current.add(alert.id);
@@ -2007,26 +2061,73 @@ export default function Chart({
 
       setEditingLevel(false);
 
-      // --- EMA proximity detection (50 & 200 EMA only, within 40 px) ---
-      let emaContext: { period: number; hasAlert: boolean; interval: string } | null = null;
+      // --- EMA proximity detection (chart 50 & 200 EMA + enabled HTF EMAs, within 10 px at clicked X) ---
+      const emaCandidates: { period: number; hasAlert: boolean; interval: string; diff: number }[] = [];
       if (series && el) {
         const rect = el.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
         const clickY = e.clientY - rect.top;
-        let minEmaDiff = Infinity;
+        const logical = chart.timeScale().coordinateToLogical(clickX);
+        const barCount = displayCacheRef.current.length;
+        const idx =
+          barCount > 0
+            ? logical != null
+              ? Math.max(0, Math.min(barCount - 1, Math.round(logical)))
+              : barCount - 1
+            : -1;
+
         for (const period of [50, 200]) {
           if (!emaEnabledRef.current.has(period)) continue; // skip hidden EMAs
-          const emaVal = currentEmaValuesRef.current.get(period);
+          const seriesVals = emaSeriesValuesRef.current.get(period);
+          const emaVal =
+            idx >= 0 && seriesVals && idx < seriesVals.length
+              ? seriesVals[idx]
+              : currentEmaValuesRef.current.get(period);
           if (emaVal == null) continue;
           const emaY = series.priceToCoordinate(emaVal);
           if (emaY == null) continue;
           const diff = Math.abs(emaY - clickY);
-          if (diff < minEmaDiff && diff <= 25) {
-            minEmaDiff = diff;
-            const hasAlert = emaAlertsRef.current.some((a) => a.period === period);
-            emaContext = { period, hasAlert, interval };
+          if (diff <= 10) {
+            const hasAlert = emaAlertsRef.current.some(
+              (a) => a.period === period && (!a.interval || a.interval === interval),
+            );
+            emaCandidates.push({ period, hasAlert, interval, diff });
           }
         }
+        if (allowHtfEma) {
+          for (const cfg of HTF_EMA_CONFIGS) {
+            if (!htfEnabledRef.current[cfg.key]) continue;
+            const candidates: { alertInterval: HtfInterval; alertPeriod: number }[] = [
+              { alertInterval: cfg.alertInterval, alertPeriod: cfg.alertPeriod },
+              ...(cfg.extraPeriods ?? []),
+            ];
+            for (const c of candidates) {
+              const key = `${c.alertInterval}-${c.alertPeriod}`;
+              const seriesVals = htfEmaSeriesValuesRef.current.get(key);
+              const emaVal =
+                idx >= 0 && seriesVals && idx < seriesVals.length
+                  ? seriesVals[idx]
+                  : currentHtfEmaValuesRef.current.get(key);
+              if (emaVal == null) continue;
+              const emaY = series.priceToCoordinate(emaVal);
+              if (emaY == null) continue;
+              const diff = Math.abs(emaY - clickY);
+              if (diff <= 10) {
+                const hasAlert = emaAlertsRef.current.some(
+                  (a) => a.period === c.alertPeriod && a.interval === c.alertInterval,
+                );
+                emaCandidates.push({ period: c.alertPeriod, hasAlert, interval: c.alertInterval, diff });
+              }
+            }
+          }
+        }
+        emaCandidates.sort((a, b) => a.diff - b.diff);
       }
+      const emaContexts = emaCandidates.map(({ period, hasAlert, interval: emaInterval }) => ({
+        period,
+        hasAlert,
+        interval: emaInterval,
+      }));
 
       // --- Price-level proximity detection (all zone + custom lines, 15 px) ---
       let priceContext: { price: number; hasAlert: boolean; label: string } | null = null;
@@ -2052,7 +2153,7 @@ export default function Chart({
         x: e.clientX,
         y: e.clientY,
         customLevel: matchedCustomLevel,
-        emaContext,
+        emaContexts,
         priceContext,
       });
     };
@@ -2682,6 +2783,7 @@ export default function Chart({
       {/* Right-click context menu */}
       {contextMenu && (
         <div
+          ref={contextMenuRef}
           className="context-menu"
           style={{ top: contextMenu.y, left: contextMenu.x }}
           onClick={(e) => e.stopPropagation()}
@@ -2736,39 +2838,42 @@ export default function Chart({
             <span>Inverse All Chart</span>
             <span className="context-menu-shortcut">Alt + I</span>
           </button>
-          {/* EMA Alert */}
-          {contextMenu.emaContext && (onSetEmaAlertRef.current || onCancelEmaAlertRef.current) && (
-            <button
-              className="context-menu-item"
-              onClick={() => {
-                if (contextMenu.emaContext!.hasAlert) {
-                  onCancelEmaAlertRef.current?.(contextMenu.emaContext!.period);
-                } else {
-                  onSetEmaAlertRef.current?.(contextMenu.emaContext!.period);
-                }
-                setContextMenu(null);
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                {contextMenu.emaContext.hasAlert ? (
-                  <>
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                    <line x1="1" y1="1" x2="23" y2="23" />
-                  </>
-                ) : (
-                  <>
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                  </>
-                )}
-              </svg>
-              {contextMenu.emaContext.hasAlert
-                ? `Cancel Alert: ${contextMenu.emaContext.interval} ${contextMenu.emaContext.period} EMA`
-                : `Set Alert: ${contextMenu.emaContext.interval} ${contextMenu.emaContext.period} EMA`
-              }
-            </button>
-          )}
+          {/* EMA Alerts (all matching EMAs within 10 px, sorted closest first) */}
+          {contextMenu.emaContexts &&
+            contextMenu.emaContexts.length > 0 &&
+            (onSetEmaAlertRef.current || onCancelEmaAlertRef.current) &&
+            contextMenu.emaContexts.map((emaCtx) => (
+              <button
+                key={`${emaCtx.interval}-${emaCtx.period}`}
+                className="context-menu-item"
+                onClick={() => {
+                  if (emaCtx.hasAlert) {
+                    onCancelEmaAlertRef.current?.(emaCtx.period, emaCtx.interval);
+                  } else {
+                    onSetEmaAlertRef.current?.(emaCtx.period, emaCtx.interval);
+                  }
+                  setContextMenu(null);
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  {emaCtx.hasAlert ? (
+                    <>
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </>
+                  ) : (
+                    <>
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                    </>
+                  )}
+                </svg>
+                {emaCtx.hasAlert
+                  ? `Cancel Alert: ${emaCtx.interval} ${emaCtx.period} EMA`
+                  : `Set Alert: ${emaCtx.interval} ${emaCtx.period} EMA`}
+              </button>
+            ))}
 
           {/* Price Alert */}
           {contextMenu.priceContext && (onSetPriceAlertRef.current || onCancelPriceAlertRef.current) && (
@@ -2912,10 +3017,16 @@ export default function Chart({
 function ContextMenuDismiss({ onAnyClick }: { onAnyClick: () => void }) {
   useEffect(() => {
     const dismiss = () => onAnyClick();
+    const dismissOnOutsidePointerOrContext = (e: Event) => {
+      if ((e.target as HTMLElement | null)?.closest?.(".context-menu")) return;
+      onAnyClick();
+    };
     document.addEventListener("click", dismiss);
+    document.addEventListener("contextmenu", dismissOnOutsidePointerOrContext, true);
     document.addEventListener("scroll", dismiss, true);
     return () => {
       document.removeEventListener("click", dismiss);
+      document.removeEventListener("contextmenu", dismissOnOutsidePointerOrContext, true);
       document.removeEventListener("scroll", dismiss, true);
     };
   }, [onAnyClick]);
