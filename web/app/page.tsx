@@ -699,6 +699,7 @@ export default function Page() {
     try {
       const res = await fetch("/api/custom-levels", {
         method,
+        cache: "no-store",
         headers: body ? { "Content-Type": "application/json" } : undefined,
         body: body ? JSON.stringify(body) : undefined,
       });
