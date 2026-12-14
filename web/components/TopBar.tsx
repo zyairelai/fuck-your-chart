@@ -24,6 +24,7 @@ function formatSessionLabel(utcStartHour: number, tz: TzOffset): string {
 }
 
 const CUSTOM_COLORS: Record<CustomLevelColor, string> = CUSTOM_LEVEL_COLORS;
+const CUSTOM_COLOR_ORDER: CustomLevelColor[] = ["yellow", "green", "red"];
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -219,33 +220,6 @@ export default function TopBar({
 
   return (
     <header className="top-bar">
-      {/* 5m Candle Alert Bell Toggle */}
-      <button
-        type="button"
-        className={`topbar-bell-btn${beep5mEnabled ? " active" : " off"}`}
-        title={
-          beep5mEnabled
-            ? "5m candle Alert: ON (rings every 5m) — Click to turn OFF"
-            : "5m candle Alert: OFF — Click to turn ON"
-        }
-        onClick={onToggleBeep5m}
-        aria-pressed={beep5mEnabled}
-      >
-        <svg
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill={beep5mEnabled ? "currentColor" : "none"}
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </svg>
-      </button>
-
       {/* Snapshot button: captures entire chart page without top bar */}
       <button
         type="button"
@@ -323,6 +297,35 @@ export default function TopBar({
           </div>
         </div>
       )}
+
+      <div className="header-divider" />
+
+      {/* 5m Candle Alert Bell Toggle */}
+      <button
+        type="button"
+        className={`topbar-bell-btn${beep5mEnabled ? " active" : " off"}`}
+        title={
+          beep5mEnabled
+            ? "5m candle Alert: ON (rings every 5m) — Click to turn OFF"
+            : "5m candle Alert: OFF — Click to turn ON"
+        }
+        onClick={onToggleBeep5m}
+        aria-pressed={beep5mEnabled}
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill={beep5mEnabled ? "currentColor" : "none"}
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+      </button>
 
       <div className="header-divider" />
 
@@ -445,31 +448,20 @@ export default function TopBar({
           setCustomInput("");
         }}
       >
-        <details className="custom-color-picker">
-          <summary
-            className="custom-color-trigger"
-            title={`Custom line color: ${customColor}`}
-            aria-label={`Custom line color: ${customColor}`}
-          >
-            <span style={{ backgroundColor: CUSTOM_COLORS[customColor] }} />
-          </summary>
-          <div className="custom-color-menu">
-            {(["red", "yellow", "green"] as const).map((color) => (
-              <button
-                key={color}
-                type="button"
-                className="custom-color-option"
-                onClick={(event) => {
-                  setCustomColor(color);
-                  event.currentTarget.closest("details")?.removeAttribute("open");
-                }}
-              >
-                <span style={{ backgroundColor: CUSTOM_COLORS[color] }} />
-                {color.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </details>
+        <button
+          type="button"
+          className="custom-color-trigger"
+          title={`Custom line color: ${customColor} (click to cycle yellow → green → red)`}
+          aria-label={`Custom line color: ${customColor}`}
+          onClick={() => {
+            setCustomColor((prev) => {
+              const idx = CUSTOM_COLOR_ORDER.indexOf(prev);
+              return CUSTOM_COLOR_ORDER[(idx + 1) % CUSTOM_COLOR_ORDER.length]!;
+            });
+          }}
+        >
+          <span style={{ backgroundColor: CUSTOM_COLORS[customColor] }} />
+        </button>
         <input
           className="custom-level-input"
           value={customInput}
