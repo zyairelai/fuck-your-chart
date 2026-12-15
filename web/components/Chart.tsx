@@ -722,13 +722,15 @@ export default function Chart({
   /** How many individual keys are currently enabled per interval (to know when to stop polling). */
   const htfIntervalRefCountRef = useRef<Record<HtfInterval, number>>({ "5m": 0, "15m": 0, "1h": 0, "4h": 0 });
 
+  const priceScaleHoveredRef = useRef(false);
+
   const updateZoneLabelVisibility = () => {
     const pane = chartRef.current?.panes()[0]?.getHTMLElement();
     const series = candleRef.current;
     if (!pane || !series) return;
     for (const zoneLine of zoneLinesRef.current) {
       const y = series.priceToCoordinate(zoneLine.price);
-      const visible = y !== null && y >= 0 && y <= pane.clientHeight;
+      const visible = priceScaleHoveredRef.current && y !== null && y >= 0 && y <= pane.clientHeight;
       if (visible === zoneLine.labelVisible) continue;
       zoneLine.labelVisible = visible;
       zoneLine.line.applyOptions({ axisLabelVisible: visible });
@@ -1868,8 +1870,18 @@ export default function Chart({
       }
     };
     chart.subscribeCrosshairMove(onCrosshair);
-    const onPointerEnter = () => {
+    const onPointerEnter = (e: PointerEvent) => {
       pointerInsideChartRef.current = true;
+      const containerEl = containerRef.current;
+      if (!containerEl) return;
+      const rect = containerEl.getBoundingClientRect();
+      const scaleW = Math.max(55, chart.priceScale("right").width() || 65);
+      const xFromRight = rect.right - e.clientX;
+      const hoveringScale = xFromRight >= 0 && xFromRight <= scaleW;
+      if (hoveringScale !== priceScaleHoveredRef.current) {
+        priceScaleHoveredRef.current = hoveringScale;
+        scheduleZoneLabelVisibilityUpdate();
+      }
     };
     const onPointerDown = () => {
       pointerInsideChartRef.current = true;
@@ -1888,6 +1900,10 @@ export default function Chart({
     };
     const onPointerLeave = () => {
       pointerInsideChartRef.current = false;
+      if (priceScaleHoveredRef.current) {
+        priceScaleHoveredRef.current = false;
+        scheduleZoneLabelVisibilityUpdate();
+      }
       if (deltaHoverRef.current) deltaHoverRef.current.style.display = "none";
       if (linkedCrosshairActiveRef.current) {
         linkedCrosshairActiveRef.current = false;
@@ -2298,14 +2314,6 @@ export default function Chart({
       PWH: "Previous Week High",
       PWM: "Previous Week Mid",
       PWL: "Previous Week Low",
-      SYH: "Sydney High",
-      SYL: "Sydney Low",
-      ASH: "Asia High",
-      ASL: "Asia Low",
-      FFH: "Frankfurt High",
-      FFL: "Frankfurt Low",
-      LDH: "London High",
-      LDL: "London Low",
     };
 
     const add = (
@@ -2314,6 +2322,7 @@ export default function Chart({
       width: number,
       style: LineStyle,
       title: string,
+      labelOverride?: string,
     ) => {
       const roundedPrice = roundPrice(price);
       const line = series.createPriceLine({
@@ -2325,7 +2334,7 @@ export default function Chart({
         axisLabelVisible: false,
         title,
       });
-      const label = ZONE_LABELS[title] ?? title;
+      const label = labelOverride ?? ZONE_LABELS[title] ?? title;
       zoneLinesRef.current.push({ line, price: roundedPrice, labelVisible: false });
       copyableZonePricesRef.current.push({ price: roundedPrice, label, isCustom: false });
     };
@@ -2357,15 +2366,17 @@ export default function Chart({
       }
       if (activeSession && zones.sessions?.[activeSession]) {
         const sess = zones.sessions[activeSession]!;
-        const SESSION_CODES: Record<SessionKey, [string, string]> = {
-          sydney: ["SYH", "SYL"],
-          asia: ["ASH", "ASL"],
-          frankfurt: ["FFH", "FFL"],
-          london: ["LDH", "LDL"],
+        const SESSION_UTC_START: Record<SessionKey, number> = {
+          sydney: 20,
+          asia: 0,
+          frankfurt: 4,
+          london: 8,
         };
-        const [hiCode, loCode] = SESSION_CODES[activeSession];
-        add(sess.high, "#ff9800", 2, LineStyle.Solid, hiCode);
-        add(sess.low, "#ff9800", 2, LineStyle.Solid, loCode);
+        const start = (SESSION_UTC_START[activeSession] + tz + 24) % 24;
+        const end = (start + 4) % 24;
+        const rangeLabel = `${String(start).padStart(2, "0")}-${String(end).padStart(2, "0")}`;
+        add(sess.high, "#ff9800", 2, LineStyle.Solid, `${rangeLabel}H`, `${rangeLabel} High`);
+        add(sess.low, "#ff9800", 2, LineStyle.Solid, `${rangeLabel}L`, `${rangeLabel} Low`);
       }
     }
     for (let i = 0; i < customLevels.length; i++) {
@@ -2384,7 +2395,7 @@ export default function Chart({
       copyableZonePricesRef.current.push({ price: roundedPrice, label: "Liquidity Pool", isCustom: true });
     }
     scheduleZoneLabelVisibilityUpdate();
-  }, [zones, lineToggles, activeSession, customLevels, chartReady, levelsEnabled]);
+  }, [zones, lineToggles, activeSession, customLevels, chartReady, levelsEnabled, tz]);
 
   // --- Polling: initial history load + poll every :00, :05, :10, ..., :55 seconds mark ---
   useEffect(() => {
