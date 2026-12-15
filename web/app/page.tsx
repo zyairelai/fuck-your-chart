@@ -1073,7 +1073,7 @@ export default function Page() {
     }),
     ...alertState.prices.map((a) => ({
       id: a.id,
-      label: a.speechText.replace(/^Price touching\s+/i, ""),
+      label: `${a.speechText.replace(/^Price touching\s+/i, "")} ${Math.round(a.price)}`,
       onCancel: () => handleCancelPriceAlert(a.price),
     })),
   ];
