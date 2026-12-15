@@ -504,7 +504,13 @@ export default function Page() {
     setInvertedCharts((prev) => !prev);
   }, []);
 
-  // Global keyboard shortcuts: Alt+R (reset active chart scale), Alt+A (reset all 3 scales), Alt+I (invert all 3 charts)
+  const cancelAllAlerts = useCallback(() => {
+    const empty = emptyAlertState();
+    setAlertState(empty);
+    saveAlertState(empty);
+  }, []);
+
+  // Global keyboard shortcuts: Alt+R (reset active chart scale), Alt+A (reset all 3 scales), Alt+I (invert all 3 charts), Alt+C (cancel all alerts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
@@ -533,11 +539,14 @@ export default function Page() {
       } else if (e.code === "KeyI") {
         e.preventDefault();
         toggleInverseAll();
+      } else if (e.code === "KeyC") {
+        e.preventDefault();
+        cancelAllAlerts();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [haBottomSyncs, haTopSyncs, mainSyncs, resetAllScales, resetSyncedSiblings, selectedTimeframe, toggleInverseAll]);
+  }, [cancelAllAlerts, haBottomSyncs, haTopSyncs, mainSyncs, resetAllScales, resetSyncedSiblings, selectedTimeframe, toggleInverseAll]);
   const [levelsEnabledMain, setLevelsEnabledMain] = useState(chartConfig.charts.chart1.levels);
   const [levelsEnabledHaTop, setLevelsEnabledHaTop] = useState(chartConfig.charts.chart2.levels);
   const [levelsEnabledHaBottom, setLevelsEnabledHaBottom] = useState(chartConfig.charts.chart3.levels);
@@ -1082,26 +1091,58 @@ export default function Page() {
       ? focusedTimeframe
       : selectedTimeframe;
 
+  const intervalToSeconds = (tf: string): number => {
+    const m = /^(\d+)([mhdw])$/i.exec(tf.trim());
+    if (!m) return Number.MAX_SAFE_INTEGER;
+    const n = Number(m[1]);
+    const unit = m[2]!.toLowerCase();
+    if (unit === "m") return n * 60;
+    if (unit === "h") return n * 3600;
+    if (unit === "d") return n * 86400;
+    return n * 604800;
+  };
+
+  const priceLevelRank = (rawLabel: string): number => {
+    const s = rawLabel.toLowerCase();
+    if (/^\d{2}-\d{2}\s+(high|low)/i.test(rawLabel) || /(sydney|asia|frankfurt|london)/.test(s)) return 1; // 4H
+    if (/previous day|25%|75%|monday/.test(s)) return 2; // 1D / Monday
+    if (/weekend/.test(s)) return 3; // Weekend
+    if (/previous week/.test(s)) return 4; // 1W
+    return 5; // Custom Liquidity Pool
+  };
+
   const activeAlertItems = [
-    ...alertState.emas.map((a) => {
-      const tf =
-        a.interval ??
-        (a.chartId === "main"
-          ? chartConfig.charts.chart1.interval
-          : a.chartId === "ha-top"
-          ? chartConfig.charts.chart2.interval
-          : chartConfig.charts.chart3.interval);
-      return {
-        id: a.id,
-        label: `${tf} ${a.period} EMA`,
-        onCancel: () => handleCancelEmaAlertById(a.id),
-      };
-    }),
-    ...alertState.prices.map((a) => ({
-      id: a.id,
-      label: `${a.speechText.replace(/^Price touching\s+/i, "")} ${Math.round(a.price)}`,
-      onCancel: () => handleCancelPriceAlert(a.price),
-    })),
+    ...alertState.emas
+      .map((a) => {
+        const tf =
+          a.interval ??
+          (a.chartId === "main"
+            ? chartConfig.charts.chart1.interval
+            : a.chartId === "ha-top"
+            ? chartConfig.charts.chart2.interval
+            : chartConfig.charts.chart3.interval);
+        return {
+          id: a.id,
+          tf,
+          period: a.period,
+          label: `${tf} ${a.period} EMA`,
+          onCancel: () => handleCancelEmaAlertById(a.id),
+        };
+      })
+      .sort((a, b) => intervalToSeconds(a.tf) - intervalToSeconds(b.tf) || a.period - b.period)
+      .map(({ id, label, onCancel }) => ({ id, label, onCancel })),
+    ...alertState.prices
+      .map((a) => {
+        const baseName = a.speechText.replace(/^Price touching\s+/i, "");
+        return {
+          id: a.id,
+          rank: priceLevelRank(baseName),
+          label: `${baseName} ${Math.round(a.price)}`,
+          onCancel: () => handleCancelPriceAlert(a.price),
+        };
+      })
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ id, label, onCancel }) => ({ id, label, onCancel })),
   ];
 
   const handleTakeScreenshot = useCallback(async () => {

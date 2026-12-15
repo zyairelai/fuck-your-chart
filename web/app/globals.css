@@ -765,15 +765,14 @@ body {
   filter: brightness(1.12);
 }
 
-/* Active alerts overlay — inside 5m chart bottom-center, above time axis / delta pane */
+/* Active alerts overlay — inside 5m chart bottom-left, above time axis / delta pane */
 .active-alerts-overlay {
   position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 10px;
   z-index: 12;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
   pointer-events: none;
 }
