@@ -178,7 +178,9 @@ function drawDomTreeToCanvas(
   if (
     element.classList.contains("context-menu") ||
     element.classList.contains("copy-toast") ||
+    element.classList.contains("copy-toast-stack") ||
     element.classList.contains("screenshot-toast") ||
+    element.classList.contains("screenshot-toast-anchor") ||
     element.classList.contains("chart-maximize-btn")
   ) {
     return;
@@ -354,7 +356,31 @@ export default function Page() {
   const rawScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
   const haTopScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
   const haBottomScreenshotRef = useRef<(() => HTMLCanvasElement | null) | null>(null);
-  const [screenshotToast, setScreenshotToast] = useState<string | null>(null);
+  const [chartToasts, setChartToasts] = useState<
+    { id: number; chartId: "main" | "ha-top" | "ha-bottom"; kind: "copy" | "snapshot"; text: string }[]
+  >([]);
+  const chartToastTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  const pushChartToast = useCallback(
+    (chartId: "main" | "ha-top" | "ha-bottom", kind: "copy" | "snapshot", text: string, durationMs: number) => {
+      const id = Date.now() + Math.random();
+      setChartToasts((prev) => [...prev, { id, chartId, kind, text }]);
+      const timer = setTimeout(() => {
+        chartToastTimersRef.current.delete(timer);
+        setChartToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+      chartToastTimersRef.current.add(timer);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const timers = chartToastTimersRef.current;
+    return () => {
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
 
   const linkedTimeScales = useRef<ITimeScaleApi<Time>[]>([]);
   const linkedCrosshairSync = useRef<Record<LinkedCrosshairId, LinkedCrosshairSync | null>>({
@@ -1200,8 +1226,8 @@ export default function Page() {
           URL.revokeObjectURL(url);
         }, 200);
 
-        setScreenshotToast(`Snapshot saved: ${filename}`);
-        setTimeout(() => setScreenshotToast(null), 2500);
+        const targetChartId = maximizedChartRef.current ?? "main";
+        pushChartToast(targetChartId, "snapshot", `Snapshot saved: ${filename}`, 2500);
       }, "image/png");
     } catch (err) {
       console.error("handleTakeScreenshot failed", err);
@@ -1289,7 +1315,28 @@ export default function Page() {
             onToggleExtend={() => handleToggleMaximize("main")}
             isLayoutSwapped={switchedLayout !== (chartConfig.charts.chart1.position === "right")}
             onToggleSwapLayout={maximizedChart === null ? toggleLayout : undefined}
+            onCopyToast={(price) => pushChartToast("main", "copy", price, 3000)}
           />
+          {chartToasts.some((t) => t.chartId === "main") && (
+            <div className="copy-toast-stack" role="status">
+              {chartToasts
+                .filter((t) => t.chartId === "main")
+                .map((toast) => (
+                  <div key={toast.id} className={toast.kind === "snapshot" ? "screenshot-toast" : "copy-toast"}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    {toast.kind === "snapshot" ? (
+                      <span>{toast.text}</span>
+                    ) : (
+                      <span>
+                        Successfully copied <strong>{toast.text}</strong> to the clipboard
+                      </span>
+                    )}
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
         <div
           className={`cell chart-ha-top ${chartConfig.charts.chart2.position === "bottom" ? "pos-bottom" : "pos-top"}${
@@ -1355,7 +1402,28 @@ export default function Page() {
                 ? () => handleToggleMaximize("ha-top")
                 : undefined
             }
+            onCopyToast={(price) => pushChartToast("ha-top", "copy", price, 3000)}
           />
+          {chartToasts.some((t) => t.chartId === "ha-top") && (
+            <div className="copy-toast-stack" role="status">
+              {chartToasts
+                .filter((t) => t.chartId === "ha-top")
+                .map((toast) => (
+                  <div key={toast.id} className={toast.kind === "snapshot" ? "screenshot-toast" : "copy-toast"}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    {toast.kind === "snapshot" ? (
+                      <span>{toast.text}</span>
+                    ) : (
+                      <span>
+                        Successfully copied <strong>{toast.text}</strong> to the clipboard
+                      </span>
+                    )}
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
         <div
           className={`cell chart-ha-bottom ${chartConfig.charts.chart3.position === "top" ? "pos-top" : "pos-bottom"}${
@@ -1421,7 +1489,28 @@ export default function Page() {
                 ? () => handleToggleMaximize("ha-bottom")
                 : undefined
             }
+            onCopyToast={(price) => pushChartToast("ha-bottom", "copy", price, 3000)}
           />
+          {chartToasts.some((t) => t.chartId === "ha-bottom") && (
+            <div className="copy-toast-stack" role="status">
+              {chartToasts
+                .filter((t) => t.chartId === "ha-bottom")
+                .map((toast) => (
+                  <div key={toast.id} className={toast.kind === "snapshot" ? "screenshot-toast" : "copy-toast"}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    {toast.kind === "snapshot" ? (
+                      <span>{toast.text}</span>
+                    ) : (
+                      <span>
+                        Successfully copied <strong>{toast.text}</strong> to the clipboard
+                      </span>
+                    )}
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
       </main>
 
@@ -1438,15 +1527,6 @@ export default function Page() {
           <option value={8}>UTC+8</option>
         </select>
       </div>
-
-      {screenshotToast && (
-        <div className="screenshot-toast" role="status">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-          <span>{screenshotToast}</span>
-        </div>
-      )}
     </>
   );
 }

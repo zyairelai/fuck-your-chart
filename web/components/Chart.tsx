@@ -540,6 +540,8 @@ interface Props {
   isLayoutSwapped?: boolean;
   /** Called when the header left/right swap button is clicked (5m chart only). */
   onToggleSwapLayout?: () => void;
+  /** Optional callback when a level price is copied (used to unify toast stacks in parent). */
+  onCopyToast?: (price: string) => void;
 }
 
 export default function Chart({
@@ -594,11 +596,14 @@ export default function Chart({
   onToggleExtend,
   isLayoutSwapped = false,
   onToggleSwapLayout,
+  onCopyToast,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const onRegisterScreenshotRef = useRef(onRegisterScreenshot);
   onRegisterScreenshotRef.current = onRegisterScreenshot;
+  const onCopyToastRef = useRef(onCopyToast);
+  onCopyToastRef.current = onCopyToast;
   const onChartDoubleClickRef = useRef(onChartDoubleClick);
   onChartDoubleClickRef.current = onChartDoubleClick;
   const isMaximizedRef = useRef(isMaximized);
@@ -744,7 +749,7 @@ export default function Chart({
       updateZoneLabelVisibility();
     });
   };
-  const [copyToast, setCopyToast] = useState<string | null>(null);
+  const [copyToasts, setCopyToasts] = useState<{ id: number; text: string }[]>([]);
   const [footprintEnabled, setFootprintEnabled] = useState(allowFootprint && defaultFootprintEnabled);
   const footprintEnabledRef = useRef(allowFootprint && defaultFootprintEnabled);
   const [internalLevelsEnabled, setInternalLevelsEnabled] = useState(defaultLevelsEnabled);
@@ -760,7 +765,7 @@ export default function Chart({
       setInternalLevelsEnabled(next);
     }
   };
-  const copyToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyToastTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   /** Right-click context menu state. */
   const customLevelsRef = useRef(customLevels);
@@ -2012,9 +2017,17 @@ export default function Chart({
           } else if (!copyToLegacyClipboard(formatted)) {
             throw new Error("Clipboard copy command was rejected");
           }
-          setCopyToast(formatted);
-          if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
-          copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 3_000);
+          if (onCopyToastRef.current) {
+            onCopyToastRef.current(formatted);
+          } else {
+            const toastId = Date.now() + Math.random();
+            setCopyToasts((prev) => [...prev, { id: toastId, text: formatted }]);
+            const timer = setTimeout(() => {
+              copyToastTimersRef.current.delete(timer);
+              setCopyToasts((prev) => prev.filter((t) => t.id !== toastId));
+            }, 3_000);
+            copyToastTimersRef.current.add(timer);
+          }
         } catch (err) {
           console.error("[clipboard] could not copy chart level:", err);
         }
@@ -2230,7 +2243,8 @@ export default function Chart({
       el?.removeEventListener("pointerdown", onPointerDown);
       el?.removeEventListener("pointerleave", onPointerLeave);
       el?.removeEventListener("pointerdown", onPriceScalePointerDown);
-      if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
+      for (const timer of copyToastTimersRef.current) clearTimeout(timer);
+      copyToastTimersRef.current.clear();
       if (linkedCrosshairFrameRef.current !== null) {
         cancelAnimationFrame(linkedCrosshairFrameRef.current);
         linkedCrosshairFrameRef.current = null;
@@ -2757,12 +2771,18 @@ export default function Chart({
         className="chart-canvas"
         style={{ cursor: "crosshair" }}
       />
-      {copyToast && (
-        <div className="copy-toast" role="status">
-          <span className="copy-toast-icon">✓</span>
-          <span>
-            Successfully copied <strong>{copyToast}</strong> to the clipboard
-          </span>
+      {copyToasts.length > 0 && (
+        <div className="copy-toast-stack" role="status">
+          {copyToasts.map((toast) => (
+            <div key={toast.id} className="copy-toast">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              <span>
+                Successfully copied <strong>{toast.text}</strong> to the clipboard
+              </span>
+            </div>
+          ))}
         </div>
       )}
       <div ref={deltaHoverRef} className="delta-hover-value" aria-hidden="true" />
