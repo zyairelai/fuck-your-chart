@@ -342,7 +342,7 @@ app.get("/api/klines/:interval", async (req, res) => {
       klineInFlight.set(cacheKey, pending);
     }
     const bars = await pending;
-    const ttlMs = limit <= 25 ? 1_500 : 10_000;
+    const ttlMs = limit <= 25 ? 900 : 10_000;
     klineCache.set(cacheKey, { bars, expiresAt: Date.now() + ttlMs });
     res.json(bars);
   } catch (err) {
