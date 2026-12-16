@@ -448,6 +448,26 @@ export const HTF_EMA_CONFIGS: HtfEmaConfig[] = [
 ];
 export const HTF_INTERVAL_STEP: Record<HtfInterval, number> = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 
+function emaIntervalToSeconds(tf: string): number {
+  const m = /^(\d+)([mhdw])$/i.exec(tf.trim());
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  const n = Number(m[1]);
+  const unit = m[2]!.toLowerCase();
+  if (unit === "m") return n * 60;
+  if (unit === "h") return n * 3600;
+  if (unit === "d") return n * 86400;
+  return n * 604800;
+}
+
+function priceLevelPriorityRank(label: string): number {
+  const s = label.toLowerCase();
+  if (/^\d{2}-\d{2}\s+(high|low)/i.test(label) || /(sydney|asia|frankfurt|london)/.test(s)) return 1; // 4H
+  if (/previous day|25%|75%|monday/.test(s)) return 2; // 1D / Monday
+  if (/weekend/.test(s)) return 3; // Weekend
+  if (/previous week/.test(s)) return 4; // 1W
+  return 5; // Custom Liquidity Pool
+}
+
 export const makeHtfEnabledDefault = (): Record<HtfEmaKey, boolean> => ({
   "15m200": false,
   "1h200": false,
@@ -775,7 +795,7 @@ export default function Chart({
     y: number;
     customLevel?: CustomLevel | null;
     emaContexts?: { period: number; hasAlert: boolean; interval: string }[];
-    priceContext?: { price: number; hasAlert: boolean; label: string } | null;
+    priceContexts?: { price: number; hasAlert: boolean; label: string }[];
   } | null>(null);
   const [editingLevel, setEditingLevel] = useState(false);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -2105,7 +2125,7 @@ export default function Chart({
               : barCount - 1
             : -1;
 
-        for (const period of [50, 200]) {
+        for (const period of [20, 50, 200]) {
           if (!emaEnabledRef.current.has(period)) continue; // skip hidden EMAs
           const seriesVals = emaSeriesValuesRef.current.get(period);
           const emaVal =
@@ -2150,7 +2170,9 @@ export default function Chart({
             }
           }
         }
-        emaCandidates.sort((a, b) => a.diff - b.diff);
+        emaCandidates.sort(
+          (a, b) => emaIntervalToSeconds(a.interval) - emaIntervalToSeconds(b.interval) || a.period - b.period,
+        );
       }
       const emaContexts = emaCandidates.map(({ period, hasAlert, interval: emaInterval }) => ({
         period,
@@ -2158,32 +2180,34 @@ export default function Chart({
         interval: emaInterval,
       }));
 
-      // --- Price-level proximity detection (all zone + custom lines, 15 px) ---
-      let priceContext: { price: number; hasAlert: boolean; label: string } | null = null;
+      // --- Price-level proximity detection (all zone + custom lines within 12 px, sorted by TF priority) ---
+      const priceCandidates: { price: number; hasAlert: boolean; label: string; diff: number }[] = [];
       if (allowPriceAlertsRef.current && series && el) {
         const rect = el.getBoundingClientRect();
         const clickY = e.clientY - rect.top;
-        let minPriceDiff = Infinity;
         for (const { price, label } of copyableZonePricesRef.current) {
           const lineY = series.priceToCoordinate(price);
           if (lineY == null) continue;
           const diff = Math.abs(lineY - clickY);
-          if (diff < minPriceDiff && diff <= 15) {
-            minPriceDiff = diff;
+          if (diff <= 12) {
             const hasAlert = priceAlertsRef.current.some(
               (a) => Math.round(a.price) === Math.round(price),
             );
-            priceContext = { price, hasAlert, label };
+            priceCandidates.push({ price, hasAlert, label, diff });
           }
         }
+        priceCandidates.sort(
+          (a, b) => priceLevelPriorityRank(a.label) - priceLevelPriorityRank(b.label) || a.diff - b.diff,
+        );
       }
+      const priceContexts = priceCandidates.map(({ price, hasAlert, label }) => ({ price, hasAlert, label }));
 
       setContextMenu({
         x: e.clientX,
         y: e.clientY,
         customLevel: matchedCustomLevel,
         emaContexts,
-        priceContext,
+        priceContexts,
       });
     };
 
@@ -2906,39 +2930,42 @@ export default function Chart({
               </button>
             ))}
 
-          {/* Price Alert */}
-          {contextMenu.priceContext && (onSetPriceAlertRef.current || onCancelPriceAlertRef.current) && (
-            <button
-              className="context-menu-item"
-              onClick={() => {
-                if (contextMenu.priceContext!.hasAlert) {
-                  onCancelPriceAlertRef.current?.(contextMenu.priceContext!.price);
-                } else {
-                  onSetPriceAlertRef.current?.(contextMenu.priceContext!.price, contextMenu.priceContext!.label);
-                }
-                setContextMenu(null);
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                {contextMenu.priceContext.hasAlert ? (
-                  <>
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                    <line x1="1" y1="1" x2="23" y2="23" />
-                  </>
-                ) : (
-                  <>
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                  </>
-                )}
-              </svg>
-              {contextMenu.priceContext.hasAlert
-                ? `Cancel Alert: ${contextMenu.priceContext.label}`
-                : `Set Alert: ${contextMenu.priceContext.label}`
-              }
-            </button>
-          )}
+          {/* Price Alerts (all matching levels within 12 px, sorted by TF priority) */}
+          {contextMenu.priceContexts &&
+            contextMenu.priceContexts.length > 0 &&
+            (onSetPriceAlertRef.current || onCancelPriceAlertRef.current) &&
+            contextMenu.priceContexts.map((priceCtx, idx) => (
+              <button
+                key={`${Math.round(priceCtx.price)}-${priceCtx.label}-${idx}`}
+                className="context-menu-item"
+                onClick={() => {
+                  if (priceCtx.hasAlert) {
+                    onCancelPriceAlertRef.current?.(priceCtx.price);
+                  } else {
+                    onSetPriceAlertRef.current?.(priceCtx.price, priceCtx.label);
+                  }
+                  setContextMenu(null);
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  {priceCtx.hasAlert ? (
+                    <>
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </>
+                  ) : (
+                    <>
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                    </>
+                  )}
+                </svg>
+                {priceCtx.hasAlert
+                  ? `Cancel Alert: ${priceCtx.label}`
+                  : `Set Alert: ${priceCtx.label}`}
+              </button>
+            ))}
 
           {contextMenu.customLevel && (
             <>
