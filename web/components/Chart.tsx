@@ -2912,7 +2912,7 @@ export default function Chart({
             contextMenu.emaContexts.map((emaCtx) => (
               <button
                 key={`${emaCtx.interval}-${emaCtx.period}`}
-                className="context-menu-item"
+                className={`context-menu-item${emaCtx.hasAlert ? " danger" : ""}`}
                 onClick={() => {
                   if (emaCtx.hasAlert) {
                     onCancelEmaAlertRef.current?.(emaCtx.period, emaCtx.interval);
@@ -2949,7 +2949,7 @@ export default function Chart({
             contextMenu.priceContexts.map((priceCtx, idx) => (
               <button
                 key={`${Math.round(priceCtx.price)}-${priceCtx.label}-${idx}`}
-                className="context-menu-item"
+                className={`context-menu-item${priceCtx.hasAlert ? " danger" : ""}`}
                 onClick={() => {
                   if (priceCtx.hasAlert) {
                     onCancelPriceAlertRef.current?.(priceCtx.price);

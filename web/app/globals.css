@@ -977,6 +977,15 @@ body {
   color: #ffffff;
 }
 
+.context-menu-item.danger {
+  color: #ff5252;
+}
+
+.context-menu-item.danger:hover {
+  background-color: #e23442;
+  color: #ffffff;
+}
+
 .context-menu-item svg {
   flex-shrink: 0;
 }
