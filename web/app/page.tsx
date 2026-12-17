@@ -8,7 +8,7 @@ import type { TzOffset, Zones, LineToggles, CustomLevel, CustomLevelColor, Linke
 import { fetchZones } from "../lib/zones";
 import { playCandleCloseAlert, playTestChirp, getAudioContext, preloadWestminsterChime } from "../lib/audioAlert";
 import { emptyAlertState, loadAlertState, saveAlertState, speakAlertText } from "../lib/alertStore";
-import type { EmaAlert, PriceAlert, AlertState } from "../lib/alertStore";
+import type { EmaAlert, PriceAlert, SignalAlert, SignalDirection, AlertState } from "../lib/alertStore";
 import chartConfig from "../../chart.config.json";
 
 const ALL_EMAS = [10, 20, 50, 200];
@@ -639,12 +639,50 @@ export default function Page() {
     });
   }, []);
 
+  const handleCycleSignal = useCallback(
+    (interval: string, currentBarTime: number) => {
+      const id = `${interval}-signal`;
+      setAlertState((prev) => {
+        const existing = prev.signals.find((s) => s.interval === interval);
+        const nextDir: SignalDirection | null =
+          !existing ? "long" : existing.direction === "long" ? "short" : null;
+        const others = prev.signals.filter((s) => s.interval !== interval);
+        const nextSignals: SignalAlert[] = nextDir
+          ? [
+              ...others,
+              {
+                id,
+                kind: "signal",
+                interval,
+                direction: nextDir,
+                armedAtBarTime: currentBarTime,
+                speechText: `${intervalToLabel(interval)} ${nextDir} signal triggered`,
+              },
+            ]
+          : others;
+        const next = { ...prev, signals: nextSignals };
+        saveAlertState(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleCancelSignalById = useCallback((id: string) => {
+    setAlertState((prev) => {
+      const next = { ...prev, signals: prev.signals.filter((s) => s.id !== id) };
+      saveAlertState(next);
+      return next;
+    });
+  }, []);
+
   const handleAlertTriggered = useCallback((id: string, speechText: string) => {
     speakAlertText(speechText);
     setAlertState((prev) => {
       const next = {
         emas: prev.emas.filter((a) => a.id !== id),
         prices: prev.prices.filter((a) => a.id !== id),
+        signals: prev.signals.filter((s) => s.id !== id),
       };
       saveAlertState(next);
       return next;
@@ -1143,6 +1181,17 @@ export default function Page() {
       })
       .sort((a, b) => a.rank - b.rank)
       .map(({ id, label, onCancel }) => ({ id, label, onCancel })),
+    ...alertState.signals
+      .map((s) => ({
+        id: s.id,
+        tf: s.interval,
+        dirRank: s.direction === "long" ? 0 : 1,
+        label: `${s.interval} ${s.direction.toUpperCase()} SIGNAL`,
+        tone: s.direction,
+        onCancel: () => handleCancelSignalById(s.id),
+      }))
+      .sort((a, b) => intervalToSeconds(a.tf) - intervalToSeconds(b.tf) || a.dirRank - b.dirRank)
+      .map(({ id, label, tone, onCancel }) => ({ id, label, tone, onCancel })),
   ];
 
   const handleTakeScreenshot = useCallback(async () => {
@@ -1349,6 +1398,8 @@ export default function Page() {
             onSetPriceAlert={handleSetPriceAlert}
             onCancelPriceAlert={handleCancelPriceAlert}
             onAlertTriggered={handleAlertTriggered}
+            signalAlert={alertState.signals.find((s) => s.interval === rawInterval) ?? null}
+            onCycleSignal={(barTime) => handleCycleSignal(rawInterval, barTime)}
             activeAlertItems={activeAlertItems}
             inverted={invertedCharts}
             scaleMargin={maximizedChart === "main" ? 0.08 : 0.2}
@@ -1429,6 +1480,8 @@ export default function Page() {
             onSetEmaAlert={(period) => handleSetEmaAlert("ha-top", topHaInterval, period)}
             onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-top", topHaInterval, period)}
             onAlertTriggered={handleAlertTriggered}
+            signalAlert={alertState.signals.find((s) => s.interval === topHaInterval) ?? null}
+            onCycleSignal={(barTime) => handleCycleSignal(topHaInterval, barTime)}
             inverted={invertedCharts}
             scaleMargin={expandedHaChart === "ha-top" ? 0.2 : 0.08}
             isExtended={
@@ -1516,6 +1569,8 @@ export default function Page() {
             onSetEmaAlert={(period) => handleSetEmaAlert("ha-bottom", haBottomInterval, period)}
             onCancelEmaAlert={(period) => handleCancelEmaAlert("ha-bottom", haBottomInterval, period)}
             onAlertTriggered={handleAlertTriggered}
+            signalAlert={alertState.signals.find((s) => s.interval === haBottomInterval) ?? null}
+            onCycleSignal={(barTime) => handleCycleSignal(haBottomInterval, barTime)}
             inverted={invertedCharts}
             scaleMargin={expandedHaChart === "ha-bottom" ? 0.2 : 0.08}
             isExtended={

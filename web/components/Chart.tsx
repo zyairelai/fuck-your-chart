@@ -25,7 +25,7 @@ import {
   seedHistory,
   type Kline,
 } from "../lib/historyStore";
-import type { EmaAlert, PriceAlert } from "../lib/alertStore";
+import type { EmaAlert, PriceAlert, SignalAlert } from "../lib/alertStore";
 
 // ---------------------------------------------------------------------------
 // DailyOpenPrimitive — draws a vertical dotted line at every UTC 00:00 boundary
@@ -544,11 +544,15 @@ interface Props {
   onCancelPriceAlert?: (price: number) => void;
   /** Fired when an alert level is touched; parent plays TTS and removes the alert. */
   onAlertTriggered?: (id: string, speechText: string) => void;
+  /** Armed closed-candle signal alert for this chart+interval (if any). */
+  signalAlert?: SignalAlert | null;
+  /** Cycles armed signal state: OFF (⚡) -> LONG (🚀) -> SHORT (🩸) -> OFF (⚡). */
+  onCycleSignal?: (currentBarTime: number) => void;
   /** Focus mode (only passed to chart3 / 1h): routes top-bar TF changes to this chart alone. */
   isFocused?: boolean;
   onToggleFocus?: () => void;
   /** Optional list of active alerts to display inside this chart's bottom-left (above delta pane). */
-  activeAlertItems?: { id: string; label: string; onCancel: () => void }[];
+  activeAlertItems?: { id: string; label: string; tone?: "long" | "short"; onCancel: () => void }[];
   /** Invert price scale (turn chart upside down, like TradingView Alt+I). */
   inverted?: boolean;
   /** Top/bottom price-scale margin fraction (0.2 for full-height half-screen panels, 0.08 for stacked panels). */
@@ -607,6 +611,8 @@ export default function Chart({
   onSetPriceAlert,
   onCancelPriceAlert,
   onAlertTriggered,
+  signalAlert = null,
+  onCycleSignal,
   isFocused = false,
   onToggleFocus,
   activeAlertItems = [],
@@ -688,6 +694,9 @@ export default function Chart({
   /** Active price-level alerts (kept in sync with the priceAlerts prop). */
   const priceAlertsRef = useRef<PriceAlert[]>(priceAlerts ?? []);
   priceAlertsRef.current = priceAlerts ?? [];
+  const signalAlertRef = useRef<SignalAlert | null>(signalAlert ?? null);
+  signalAlertRef.current = signalAlert ?? null;
+  const firedSignalBarRef = useRef<string | null>(null);
   /** IDs of alerts already fired this session — prevents double-fire within the 2-s poll window. */
   const firedAlertIdsRef = useRef<Set<string>>(new Set());
   /** Becomes true ~3 s after mount so we don't false-trigger on initial load. */
@@ -1543,6 +1552,31 @@ export default function Chart({
         if (liveHit || prevHit) {
           firedAlertIdsRef.current.add(alert.id);
           onAlertTriggeredRef.current?.(alert.id, alert.speechText);
+        }
+      }
+
+      // Closed-candle signal alert — evaluates ONLY the raw -2 (just-closed) candle
+      const activeSignal = signalAlertRef.current;
+      if (activeSignal && merged.length >= 2) {
+        const closedRaw = merged[merged.length - 2]!;
+        const signalFireKey = `${activeSignal.id}:${activeSignal.direction}:${closedRaw.time}`;
+        if (
+          closedRaw.time >= activeSignal.armedAtBarTime &&
+          firedSignalBarRef.current !== signalFireKey
+        ) {
+          const body = Math.abs(closedRaw.close - closedRaw.open);
+          const upperTail = closedRaw.high - Math.max(closedRaw.open, closedRaw.close);
+          const lowerTail = Math.min(closedRaw.open, closedRaw.close) - closedRaw.low;
+          const isGreen = closedRaw.close > closedRaw.open;
+          const isRed = closedRaw.close < closedRaw.open;
+          const matched =
+            activeSignal.direction === "long"
+              ? isGreen && (lowerTail > upperTail + body || body > upperTail + lowerTail)
+              : isRed && (upperTail > lowerTail + body || body > upperTail + lowerTail);
+          if (matched) {
+            firedSignalBarRef.current = signalFireKey;
+            onAlertTriggeredRef.current?.(activeSignal.id, activeSignal.speechText);
+          }
         }
       }
     }
@@ -2692,6 +2726,27 @@ export default function Chart({
               {isFocused ? "🔒" : "🔓"}
             </button>
           )}
+          {onCycleSignal && (
+            <button
+              type="button"
+              className={`chart-signal-btn${signalAlert ? " active" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                const liveBarTime = cacheRef.current[cacheRef.current.length - 1]?.time ?? Math.floor(Date.now() / 1000);
+                onCycleSignal(liveBarTime);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              title={
+                signalAlert?.direction === "long"
+                  ? "Long signal armed (Click for Short)"
+                  : signalAlert?.direction === "short"
+                  ? "Short signal armed (Click to turn OFF)"
+                  : "Closed-candle signal OFF (Click for Long)"
+              }
+            >
+              {signalAlert?.direction === "long" ? "🚀" : signalAlert?.direction === "short" ? "🩸" : "⚡"}
+            </button>
+          )}
           {symbol} · {formatTfLabel(interval)} · Binance{heikin ? " · Heikin Ashi" : ""}
         </span>
         <div className="cell-header-controls">
@@ -2829,7 +2884,7 @@ export default function Chart({
           aria-label="Active alerts"
         >
           {activeAlertItems.map((item) => (
-            <div key={item.id} className="active-alert-item">
+            <div key={item.id} className={`active-alert-item${item.tone ? ` tone-${item.tone}` : ""}`}>
               <button
                 type="button"
                 className="active-alert-remove"

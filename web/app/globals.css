@@ -597,6 +597,29 @@ body {
   font-size: 11px;
   white-space: nowrap;
   line-height: 16px; /* match chip height */
+  display: inline-flex;
+  align-items: center;
+}
+
+.chart-signal-btn {
+  background: transparent;
+  border: none;
+  padding: 0 3px 0 0;
+  margin-right: 3px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  filter: grayscale(100%) opacity(0.55);
+  transition: filter 0.15s, transform 0.12s;
+}
+
+.chart-signal-btn:hover {
+  filter: grayscale(40%) opacity(0.9);
+  transform: scale(1.08);
+}
+
+.chart-signal-btn.active {
+  filter: none;
 }
 
 /* Controls column: [Level] + [right sub-col: (EMA·Delta·OHLC) / (HTF row)] */
@@ -789,6 +812,14 @@ body {
   font: 600 11px/1.2 "JetBrains Mono", ui-monospace, monospace;
   backdrop-filter: blur(4px);
   pointer-events: auto;
+}
+
+.active-alert-item.tone-long {
+  color: #26a69a;
+}
+
+.active-alert-item.tone-short {
+  color: #ff5252;
 }
 
 .active-alert-remove {

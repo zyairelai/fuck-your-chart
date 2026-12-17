@@ -18,11 +18,24 @@ export interface PriceAlert {
   speechText: string;
 }
 
-export type ChartAlert = EmaAlert | PriceAlert;
+export type SignalDirection = "long" | "short";
+
+export interface SignalAlert {
+  id: string;
+  kind: "signal";
+  chartId?: "main" | "ha-top" | "ha-bottom";
+  interval: string;
+  direction: SignalDirection;
+  armedAtBarTime: number;
+  speechText: string;
+}
+
+export type ChartAlert = EmaAlert | PriceAlert | SignalAlert;
 
 export interface AlertState {
   emas: EmaAlert[];
   prices: PriceAlert[];
+  signals: SignalAlert[];
 }
 
 const STORAGE_KEY = "fuck-your-chart:alerts:v1";
@@ -32,7 +45,7 @@ function utcDateKey(): string {
 }
 
 export function emptyAlertState(): AlertState {
-  return { emas: [], prices: [] };
+  return { emas: [], prices: [], signals: [] };
 }
 
 export function loadAlertState(): AlertState {
@@ -48,6 +61,7 @@ export function loadAlertState(): AlertState {
     return {
       emas: Array.isArray(parsed.emas) ? parsed.emas : [],
       prices: Array.isArray(parsed.prices) ? parsed.prices : [],
+      signals: Array.isArray(parsed.signals) ? parsed.signals : [],
     };
   } catch {
     return emptyAlertState();
