@@ -13,7 +13,7 @@ const STRUCTURED_DATA = {
   applicationCategory: "FinanceApplication",
   operatingSystem: "Any",
   description:
-    "Live BTCUSDT Binance Futures 3-panel charting dashboard with synchronized timeframes, horizontal liquidity levels, 4H session ranges, custom colored liquidity pool lines, and TTS price/EMA alerts.",
+    "Live BTCUSDT Binance Futures 3-panel charting dashboard (1s REST polling, no WebSocket) with synchronized timeframes, horizontal liquidity levels, 4H session ranges, custom colored liquidity pool lines, and TTS price/EMA alerts.",
   featureList: [
     "3-panel BTCUSDT Futures layout (5m Raw, 3m Heikin Ashi, 15m Heikin Ashi) with [] expand buttons (1-layout on 5m/3m, 2-layout on 15m) and left/right swap button on 5m",
     "Red, Yellow, and Green dots in the top bar are line-color selectors for drawing custom horizontal Liquidity Pool price lines (not trading signals)",
@@ -21,6 +21,7 @@ const STRUCTURED_DATA = {
     "Double-click empty chart space toggles Heikin Ashi vs Raw candles on any chart; changing timeframe, expanding/exiting layout, or locking/unlocking resets to config defaults",
     "Double-click within 12px of any horizontal level line copies its rounded price to clipboard",
     "Right-click context menu and shortcuts: Reset Price Scale (Alt+R), Reset All Scale (Alt+A), Inverse All Chart (Alt+I), plus proximity EMA/Price alerts and custom level edit/delete",
+    "1s REST polling against Binance Futures klines (no WebSocket); alerts trigger when the live or just-closed raw candle High-Low range swallows the EMA or level",
     "UTC+0 reference calendar (rollover at 00:00 UTC / 08:00 UTC+8) and 4H session buttons (04-08, 08-12, 12-16, 16-20 in UTC+8, adjusting with timezone) that toggle horizontal High and Low price lines for the Sydney, Asia, Frankfurt, and London 4-hour candles (not trading-hours filters)",
   ],
 };
@@ -61,6 +62,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <li>
               <strong>Keyboard Shortcuts &amp; Right-Click Menu:</strong> Alt+R (Reset Price Scale), Alt+A (Reset All Scale),
               Alt+I (Inverse All Chart), plus proximity Set/Cancel EMA Alerts (50/200 EMA), Price Alerts, and Custom Level Edit/Delete.
+            </li>
+            <li>
+              <strong>1s REST Polling (No WebSocket) &amp; Alerts:</strong> Charts update via 1-second REST polling against Binance Futures
+              (no WebSocket). EMA (20/50/200) and horizontal level alerts trigger whenever the live raw candle or the just-closed previous
+              raw candle&apos;s High–Low range swallows the target line/level.
             </li>
             <li>
               <strong>Calendar &amp; 4H Session High/Low Buttons:</strong> Calendar uses UTC+0 days (new day at 00:00 UTC / 08:00 UTC+8).

@@ -1494,10 +1494,12 @@ export default function Chart({
       }
     }
 
-    // --- Alert checking (runs regardless of tab visibility) ---
-    if (alertReadyRef.current && series.length > 0) {
+    // --- Alert checking (raw candle high/low on live bar + just-closed bar on rollover) ---
+    if (alertReadyRef.current && merged.length > 0) {
       const liveRaw = merged[merged.length - 1]!;
-      const liveDisplay = series[series.length - 1]!;
+      const prevRaw = isNewBar && merged.length >= 2 ? merged[merged.length - 2]! : null;
+      const lastIdx = series.length - 1;
+      const prevIdx = series.length - 2;
 
       // Drop fired IDs for alerts that have already been removed from state
       const activeIds = new Set([
@@ -1508,24 +1510,37 @@ export default function Chart({
         if (!activeIds.has(id)) firedAlertIdsRef.current.delete(id);
       }
 
-      // EMA alerts — check if the live candle's range covers the EMA level (chart EMAs + enabled HTF EMAs)
+      // EMA alerts — check raw candle high/low swallowing the EMA on live bar or just-closed rollover bar
       for (const alert of emaAlertsRef.current) {
         if (firedAlertIdsRef.current.has(alert.id)) continue;
         const isChartEma = !alert.interval || alert.interval === interval;
-        const emaVal = isChartEma
+        const htfKey = `${alert.interval}-${alert.period}`;
+        const liveEma = isChartEma
           ? currentEmaValuesRef.current.get(alert.period)
-          : currentHtfEmaValuesRef.current.get(`${alert.interval}-${alert.period}`);
-        if (emaVal == null) continue;
-        if (liveDisplay.low <= emaVal && emaVal <= liveDisplay.high) {
+          : currentHtfEmaValuesRef.current.get(htfKey);
+        const liveHit = liveEma != null && liveRaw.low <= liveEma && liveEma <= liveRaw.high;
+
+        let prevHit = false;
+        if (!liveHit && prevRaw && prevIdx >= 0) {
+          const prevSeries = isChartEma
+            ? emaSeriesValuesRef.current.get(alert.period)
+            : htfEmaSeriesValuesRef.current.get(htfKey);
+          const prevEma = prevSeries && prevIdx < prevSeries.length ? prevSeries[prevIdx] : undefined;
+          prevHit = prevEma != null && prevRaw.low <= prevEma && prevEma <= prevRaw.high;
+        }
+
+        if (liveHit || prevHit) {
           firedAlertIdsRef.current.add(alert.id);
           onAlertTriggeredRef.current?.(alert.id, alert.speechText);
         }
       }
 
-      // Price alerts — check raw bar's range (actual market price)
+      // Price alerts — check raw candle high/low on live bar or just-closed rollover bar
       for (const alert of priceAlertsRef.current) {
         if (firedAlertIdsRef.current.has(alert.id)) continue;
-        if (liveRaw.low <= alert.price && alert.price <= liveRaw.high) {
+        const liveHit = liveRaw.low <= alert.price && alert.price <= liveRaw.high;
+        const prevHit = !liveHit && prevRaw != null && prevRaw.low <= alert.price && alert.price <= prevRaw.high;
+        if (liveHit || prevHit) {
           firedAlertIdsRef.current.add(alert.id);
           onAlertTriggeredRef.current?.(alert.id, alert.speechText);
         }
@@ -2219,9 +2234,6 @@ export default function Chart({
       updateClosePriceLine();
     }, 1000);
 
-    // --- Alert grace-period: suppress firing for the first 3 s after mount ---
-    const alertGraceTimer = setTimeout(() => { alertReadyRef.current = true; }, 3000);
-
     // Place the default view once the cell has a real size AND history is in.
     let initialViewApplied = false;
     const ro = new ResizeObserver(() => {
@@ -2252,7 +2264,6 @@ export default function Chart({
         deltaHoverPositionFrameRef.current = null;
       }
       clearInterval(countdownTimer);
-      clearTimeout(alertGraceTimer);
       alertReadyRef.current = false;
       if (closeLineRef.current && candleRef.current) {
         try {
@@ -2486,6 +2497,7 @@ export default function Chart({
         recomputeEmas(clean);
         paintLatestOhlc();
         updateClosePriceLine();
+        alertReadyRef.current = true;
         requestAnimationFrame(() => {
           requestAnimationFrame(() => applyDefaultView());
         });

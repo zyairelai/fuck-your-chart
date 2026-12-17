@@ -6,7 +6,7 @@ Three live BTC/USDT Futures charts in a single Docker container on `localhost:80
 |---|---|
 | Backend | Node.js 22 + Express 4 |
 | Frontend | Next.js 15 (static export) + React 19 + `lightweight-charts` v5 |
-| Data | `fapi.binance.com` REST API (cached on Express server + polled every 2s) |
+| Data | `fapi.binance.com` REST API (cached on Express server + polled every 1s, no WebSocket) |
 
 ## Run
 
@@ -60,7 +60,7 @@ Default layout, timeframes, indicators, and level toggles are configured in [`ch
 
 ## How Live Updates & Persistence Work
 
-- **REST Polling (no WebSocket):** Initial chart load fetches 1,000 Binance Futures klines (cached briefly on Express to keep TF switching instant), then polls every **2 seconds** aligned to even second marks (`:00, :02, :04, ...`) to update the live candle, EMAs, and active alerts.
+- **REST Polling (no WebSocket):** Initial chart load fetches 1,000 Binance Futures klines (cached briefly on Express to keep TF switching instant), then polls every **1 second** (no WebSocket) to update the live candle, EMAs, and active alerts. Alerts trigger whenever the live raw candle or the just-closed previous raw candle's High–Low range swallows the target EMA or level.
 - **Levels & Auto-Refresh:**
   - `PDHLM` & `25%/75%`: previous closed 1D candle.
   - `PWHLM`: previous closed 1W candle (High, Low, Mid).
