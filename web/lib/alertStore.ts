@@ -115,7 +115,13 @@ export function speakAlertText(text: string): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
   const doSpeak = () => {
-    window.speechSynthesis.cancel(); // stop any ongoing speech
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel(); // stop any ongoing speech
+    }
+    if (synth.paused) {
+      synth.resume();
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "en-US";
     const voice = pickUsEnglishVoice();
@@ -126,7 +132,7 @@ export function speakAlertText(text: string): void {
     utterance.rate = 0.95;
     utterance.pitch = 1.05;
     utterance.volume = 1.0;
-    window.speechSynthesis.speak(utterance);
+    synth.speak(utterance);
   };
 
   if (window.speechSynthesis.getVoices().length > 0) {

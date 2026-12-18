@@ -26,6 +26,7 @@ import {
   type Kline,
 } from "../lib/historyStore";
 import type { EmaAlert, PriceAlert, SignalAlert } from "../lib/alertStore";
+import { setBackgroundTimeout } from "../lib/workerTimer";
 
 // ---------------------------------------------------------------------------
 // DailyOpenPrimitive — draws a vertical dotted line at every UTC 00:00 boundary
@@ -2566,7 +2567,7 @@ export default function Chart({
       }
     };
 
-    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelPollTimer: (() => void) | null = null;
     const scheduleNextPoll = () => {
       if (cancelled) return;
       const now = Date.now();
@@ -2574,7 +2575,7 @@ export default function Chart({
       const remainder = now % intervalMs;
       // Wait until next 1-second mark (:00, :01, :02, ...) + 50ms buffer
       const delay = (intervalMs - remainder) + 50;
-      pollTimer = setTimeout(async () => {
+      cancelPollTimer = setBackgroundTimeout(async () => {
         await pollLatest();
         scheduleNextPoll();
       }, delay);
@@ -2594,7 +2595,7 @@ export default function Chart({
 
     return () => {
       cancelled = true;
-      if (pollTimer !== null) clearTimeout(pollTimer);
+      if (cancelPollTimer !== null) cancelPollTimer();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [interval, symbol]);
