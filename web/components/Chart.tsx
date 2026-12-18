@@ -1569,10 +1569,16 @@ export default function Chart({
           const lowerTail = Math.min(closedRaw.open, closedRaw.close) - closedRaw.low;
           const isGreen = closedRaw.close > closedRaw.open;
           const isRed = closedRaw.close < closedRaw.open;
+          const c3 = merged.length >= 4 ? merged[merged.length - 3]! : null;
+          const c4 = merged.length >= 4 ? merged[merged.length - 4]! : null;
+          const threeGreen =
+            c3 !== null && c4 !== null && isGreen && c3.close > c3.open && c4.close > c4.open;
+          const threeRed =
+            c3 !== null && c4 !== null && isRed && c3.close < c3.open && c4.close < c4.open;
           const matched =
             activeSignal.direction === "long"
-              ? isGreen && (lowerTail > upperTail + body || body > upperTail + lowerTail)
-              : isRed && (upperTail > lowerTail + body || body > upperTail + lowerTail);
+              ? (isGreen && (lowerTail > upperTail + body || body > upperTail + lowerTail)) || threeGreen
+              : (isRed && (upperTail > lowerTail + body || body > upperTail + lowerTail)) || threeRed;
           if (matched) {
             firedSignalBarRef.current = signalFireKey;
             onAlertTriggeredRef.current?.(activeSignal.id, activeSignal.speechText);

@@ -620,11 +620,15 @@ export default function Page() {
   }, []);
 
   const handleSetPriceAlert = useCallback((price: number, label: string) => {
-    const id = `price-${Math.round(price)}`;
-    const speechText = `Price touching ${label}`;
+    const rounded = Math.round(price);
+    const id = `price-${rounded}`;
+    const speechText =
+      label === "Liquidity Pool"
+        ? `Price hits ${String(rounded).split("").join(" ")}`
+        : `Price touching ${label}`;
     const alert: PriceAlert = { id, kind: "price", price, speechText };
     setAlertState((prev) => {
-      const prices = prev.prices.filter((a) => Math.round(a.price) !== Math.round(price));
+      const prices = prev.prices.filter((a) => Math.round(a.price) !== rounded);
       const next = { ...prev, prices: [...prices, alert] };
       saveAlertState(next);
       return next;
@@ -1171,15 +1175,19 @@ export default function Page() {
       .map(({ id, label, onCancel }) => ({ id, label, onCancel })),
     ...alertState.prices
       .map((a) => {
-        const baseName = a.speechText.replace(/^Price touching\s+/i, "");
+        const isPool = /^Price hits\s+/i.test(a.speechText) || /Liquidity Pool/i.test(a.speechText);
+        const baseName = isPool
+          ? "Liquidity Pool"
+          : a.speechText.replace(/^Price touching\s+/i, "");
         return {
           id: a.id,
+          price: a.price,
           rank: priceLevelRank(baseName),
           label: `${baseName} ${Math.round(a.price)}`,
           onCancel: () => handleCancelPriceAlert(a.price),
         };
       })
-      .sort((a, b) => a.rank - b.rank)
+      .sort((a, b) => a.rank - b.rank || a.price - b.price)
       .map(({ id, label, onCancel }) => ({ id, label, onCancel })),
     ...alertState.signals
       .map((s) => ({

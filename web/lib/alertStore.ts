@@ -83,30 +83,32 @@ export function saveAlertState(state: AlertState): void {
 // ---------------------------------------------------------------------------
 
 const PREFERRED_VOICES = [
-  "Google UK English Female",
+  "Google US English",
+  "Microsoft Jenny Online (Natural)",
+  "Microsoft Aria Online (Natural)",
+  "Microsoft Jenny",
   "Microsoft Zira Desktop",
   "Microsoft Zira",
-  "Microsoft Jenny Online (Natural)",
-  "Microsoft Jenny",
   "Samantha",
   "Victoria",
-  "Karen",
-  "Moira",
-  "Tessa",
-  "Fiona",
+  "Allison",
+  "Ava",
 ];
 
-function pickFemaleVoice(): SpeechSynthesisVoice | null {
+function pickUsEnglishVoice(): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices();
   for (const name of PREFERRED_VOICES) {
     const v = voices.find((v) => v.name === name || v.name.startsWith(name));
     if (v) return v;
   }
-  // Any voice with "female" in the name
-  const byLabel = voices.find((v) => v.name.toLowerCase().includes("female"));
-  if (byLabel) return byLabel;
-  // Last resort: first available voice
-  return voices[0] ?? null;
+  const usFemale = voices.find(
+    (v) => v.lang.toLowerCase() === "en-us" && v.name.toLowerCase().includes("female"),
+  );
+  if (usFemale) return usFemale;
+  const usAny = voices.find((v) => v.lang.toLowerCase() === "en-us");
+  if (usAny) return usAny;
+  const enAny = voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+  return enAny ?? voices[0] ?? null;
 }
 
 export function speakAlertText(text: string): void {
@@ -115,8 +117,12 @@ export function speakAlertText(text: string): void {
   const doSpeak = () => {
     window.speechSynthesis.cancel(); // stop any ongoing speech
     const utterance = new SpeechSynthesisUtterance(text);
-    const voice = pickFemaleVoice();
-    if (voice) utterance.voice = voice;
+    utterance.lang = "en-US";
+    const voice = pickUsEnglishVoice();
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang || "en-US";
+    }
     utterance.rate = 0.95;
     utterance.pitch = 1.05;
     utterance.volume = 1.0;
