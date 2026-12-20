@@ -2437,8 +2437,8 @@ export default function Chart({
         add(zones.prevWeek.low, "#ce93d8", 2.5, LineStyle.Solid, "PWL");
       }
       if (lineToggles.monday && zones.monday) {
-        add(zones.monday.high, "#42a5f5", 2, LineStyle.Solid, "MH");
-        add(zones.monday.low, "#42a5f5", 2, LineStyle.Solid, "ML");
+        add(zones.monday.high, "#26c6da", 2, LineStyle.Solid, "MH");
+        add(zones.monday.low, "#26c6da", 2, LineStyle.Solid, "ML");
       }
       if (lineToggles.pdhlm && zones.prevDay) {
         add(zones.prevDay.high, "#ffffff", 2.5, LineStyle.Solid, "PDH");
@@ -2456,17 +2456,18 @@ export default function Chart({
       }
       if (activeSession && zones.sessions?.[activeSession]) {
         const sess = zones.sessions[activeSession]!;
-        const SESSION_UTC_START: Record<SessionKey, number> = {
-          sydney: 20,
-          asia: 0,
-          frankfurt: 4,
-          london: 8,
+        const SESSION_META: Record<SessionKey, { utcStart: number; color: string }> = {
+          sydney: { utcStart: 20, color: "#ff9800" },    // 04-08 (UTC+8): Orange
+          asia: { utcStart: 0, color: "#ef3b43" },       // 08-12 (UTC+8): Red
+          frankfurt: { utcStart: 4, color: "#52b758" },  // 12-16 (UTC+8): Green
+          london: { utcStart: 8, color: "#e040fb" },     // 16-20 (UTC+8): Magenta
         };
-        const start = (SESSION_UTC_START[activeSession] + tz + 24) % 24;
+        const { utcStart, color } = SESSION_META[activeSession];
+        const start = (utcStart + tz + 24) % 24;
         const end = (start + 4) % 24;
         const rangeLabel = `${String(start).padStart(2, "0")}-${String(end).padStart(2, "0")}`;
-        add(sess.high, "#ff9800", 2, LineStyle.Solid, `${rangeLabel}H`, `${rangeLabel} High`);
-        add(sess.low, "#ff9800", 2, LineStyle.Solid, `${rangeLabel}L`, `${rangeLabel} Low`);
+        add(sess.high, color, 2, LineStyle.Solid, `${rangeLabel}H`, `${rangeLabel} High`);
+        add(sess.low, color, 2, LineStyle.Solid, `${rangeLabel}L`, `${rangeLabel} Low`);
       }
     }
     for (let i = 0; i < customLevels.length; i++) {

@@ -24,7 +24,6 @@ function formatSessionLabel(utcStartHour: number, tz: TzOffset): string {
 }
 
 const CUSTOM_COLORS: Record<CustomLevelColor, string> = CUSTOM_LEVEL_COLORS;
-const CUSTOM_COLOR_ORDER: CustomLevelColor[] = ["yellow", "green", "red"];
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -112,7 +111,7 @@ export default function TopBar({
   const boxRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const [customInput, setCustomInput] = useState("");
-  const [customColor, setCustomColor] = useState<CustomLevelColor>("yellow");
+  const customColor: CustomLevelColor = "yellow";
   const [customActionError, setCustomActionError] = useState<string | null>(null);
 
   // Notify parent on mount and whenever date changes.
@@ -448,20 +447,13 @@ export default function TopBar({
           setCustomInput("");
         }}
       >
-        <button
-          type="button"
+        <span
           className="custom-color-trigger"
-          title={`Custom line color: ${customColor} (click to cycle yellow → green → red)`}
-          aria-label={`Custom line color: ${customColor}`}
-          onClick={() => {
-            setCustomColor((prev) => {
-              const idx = CUSTOM_COLOR_ORDER.indexOf(prev);
-              return CUSTOM_COLOR_ORDER[(idx + 1) % CUSTOM_COLOR_ORDER.length]!;
-            });
-          }}
+          title="Custom line color: yellow"
+          aria-label="Custom line color: yellow"
         >
-          <span style={{ backgroundColor: CUSTOM_COLORS[customColor] }} />
-        </button>
+          <span style={{ backgroundColor: CUSTOM_COLORS.yellow }} />
+        </span>
         <input
           className="custom-level-input"
           value={customInput}
