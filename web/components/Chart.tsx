@@ -2431,10 +2431,10 @@ export default function Chart({
 
     if (zones) {
       if (lineToggles.weekly && zones.prevWeek) {
-        add(zones.prevWeek.high, "#ce93d8", 2.5, LineStyle.Solid, "PWH");
+        add(zones.prevWeek.high, "#e040fb", 2.5, LineStyle.Solid, "PWH");
         const pwMid = zones.prevWeek.mid ?? (zones.prevWeek.high + zones.prevWeek.low) / 2;
         add(pwMid, "rgba(206, 147, 216, 0.85)", 2, LineStyle.Dashed, "PWM");
-        add(zones.prevWeek.low, "#ce93d8", 2.5, LineStyle.Solid, "PWL");
+        add(zones.prevWeek.low, "#e040fb", 2.5, LineStyle.Solid, "PWL");
       }
       if (lineToggles.monday && zones.monday) {
         add(zones.monday.high, "#26c6da", 2, LineStyle.Solid, "MH");
@@ -2457,10 +2457,10 @@ export default function Chart({
       if (activeSession && zones.sessions?.[activeSession]) {
         const sess = zones.sessions[activeSession]!;
         const SESSION_META: Record<SessionKey, { utcStart: number; color: string }> = {
-          sydney: { utcStart: 20, color: "#ff9800" },    // 04-08 (UTC+8): Orange
+          sydney: { utcStart: 20, color: "#ce93d8" },    // 04-08 (UTC+8): Magenta
           asia: { utcStart: 0, color: "#ef3b43" },       // 08-12 (UTC+8): Red
-          frankfurt: { utcStart: 4, color: "#52b758" },  // 12-16 (UTC+8): Green
-          london: { utcStart: 8, color: "#e040fb" },     // 16-20 (UTC+8): Magenta
+          frankfurt: { utcStart: 4, color: "#ff9800" },  // 12-16 (UTC+8): Orange
+          london: { utcStart: 8, color: "#52b758" },     // 16-20 (UTC+8): Green
         };
         const { utcStart, color } = SESSION_META[activeSession];
         const start = (utcStart + tz + 24) % 24;
@@ -2748,8 +2748,8 @@ export default function Chart({
                 signalAlert?.direction === "long"
                   ? "Long signal armed (Click for Short)"
                   : signalAlert?.direction === "short"
-                  ? "Short signal armed (Click to turn OFF)"
-                  : "Closed-candle signal OFF (Click for Long)"
+                    ? "Short signal armed (Click to turn OFF)"
+                    : "Closed-candle signal OFF (Click for Long)"
               }
             >
               {signalAlert?.direction === "long" ? "🚀" : signalAlert?.direction === "short" ? "🩸" : "⚡"}
