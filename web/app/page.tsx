@@ -584,7 +584,21 @@ export default function Page() {
 
   // ── Alert state ────────────────────────────────────────────────────────────
   const [alertState, setAlertState] = useState<AlertState>(emptyAlertState);
+  const [closedEmaPrices, setClosedEmaPrices] = useState<Record<string, number>>({});
   useEffect(() => { setAlertState(loadAlertState()); }, []);
+
+  const handleClosedEmasUpdate = useCallback((updates: Record<string, number>) => {
+    setClosedEmaPrices((prev) => {
+      let changed = false;
+      for (const [k, v] of Object.entries(updates)) {
+        if (prev[k] !== v) {
+          changed = true;
+          break;
+        }
+      }
+      return changed ? { ...prev, ...updates } : prev;
+    });
+  }, []);
 
   const handleSetEmaAlert = useCallback((chartId: "main" | "ha-top" | "ha-bottom", interval: string, period: number) => {
     const id = `${chartId}-${interval}-ema-${period}`;
@@ -1163,11 +1177,12 @@ export default function Page() {
             : a.chartId === "ha-top"
             ? chartConfig.charts.chart2.interval
             : chartConfig.charts.chart3.interval);
+        const closedVal = closedEmaPrices[`${tf}-${a.period}`];
         return {
           id: a.id,
           tf,
           period: a.period,
-          label: `${tf} ${a.period} EMA`,
+          label: closedVal != null ? `${tf} ${a.period} EMA ${closedVal}` : `${tf} ${a.period} EMA`,
           onCancel: () => handleCancelEmaAlertById(a.id),
         };
       })
@@ -1416,6 +1431,7 @@ export default function Page() {
             isLayoutSwapped={switchedLayout !== (chartConfig.charts.chart1.position === "right")}
             onToggleSwapLayout={maximizedChart === null ? toggleLayout : undefined}
             onCopyToast={(price) => pushChartToast("main", "copy", price, 3000)}
+            onClosedEmasUpdate={handleClosedEmasUpdate}
           />
           {chartToasts.some((t) => t.chartId === "main") && (
             <div className="copy-toast-stack" role="status">
@@ -1505,6 +1521,7 @@ export default function Page() {
                 : undefined
             }
             onCopyToast={(price) => pushChartToast("ha-top", "copy", price, 3000)}
+            onClosedEmasUpdate={handleClosedEmasUpdate}
           />
           {chartToasts.some((t) => t.chartId === "ha-top") && (
             <div className="copy-toast-stack" role="status">
@@ -1594,6 +1611,7 @@ export default function Page() {
                 : undefined
             }
             onCopyToast={(price) => pushChartToast("ha-bottom", "copy", price, 3000)}
+            onClosedEmasUpdate={handleClosedEmasUpdate}
           />
           {chartToasts.some((t) => t.chartId === "ha-bottom") && (
             <div className="copy-toast-stack" role="status">

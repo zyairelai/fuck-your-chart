@@ -567,6 +567,8 @@ interface Props {
   onToggleSwapLayout?: () => void;
   /** Optional callback when a level price is copied (used to unify toast stacks in parent). */
   onCopyToast?: (price: string) => void;
+  /** Reports rounded -2 (closed) EMA values keyed by "${interval}-${period}". */
+  onClosedEmasUpdate?: (values: Record<string, number>) => void;
 }
 
 export default function Chart({
@@ -624,6 +626,7 @@ export default function Chart({
   isLayoutSwapped = false,
   onToggleSwapLayout,
   onCopyToast,
+  onClosedEmasUpdate,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -631,6 +634,8 @@ export default function Chart({
   onRegisterScreenshotRef.current = onRegisterScreenshot;
   const onCopyToastRef = useRef(onCopyToast);
   onCopyToastRef.current = onCopyToast;
+  const onClosedEmasUpdateRef = useRef(onClosedEmasUpdate);
+  onClosedEmasUpdateRef.current = onClosedEmasUpdate;
   const onChartDoubleClickRef = useRef(onChartDoubleClick);
   onChartDoubleClickRef.current = onChartDoubleClick;
   const isMaximizedRef = useRef(isMaximized);
@@ -1040,6 +1045,7 @@ export default function Chart({
     const enabled = emaEnabledRef.current;
     const isLastClosed = bars.length > 0 && bars[bars.length - 1]!.closed;
     const closedIdx = isLastClosed ? bars.length - 1 : Math.max(0, bars.length - 2);
+    const closedUpdates: Record<string, number> = {};
 
     for (let i = 0; i < emas.length; i++) {
       const period = emas[i]!;
@@ -1054,6 +1060,7 @@ export default function Chart({
       emaSeriesValuesRef.current.set(period, smoothed);
       const closedEma = smoothed[closedIdx] ?? smoothed[smoothed.length - 1]!;
       lastClosedEmaRef.current.set(period, closedEma);
+      closedUpdates[`${interval}-${period}`] = Math.round(closedEma);
       // Track the live (last-bar) EMA value for alert proximity checks.
       const liveEma = smoothed[smoothed.length - 1];
       if (liveEma != null) currentEmaValuesRef.current.set(period, liveEma);
@@ -1069,6 +1076,9 @@ export default function Chart({
       line.applyOptions({ visible: true } as any);
       const data = smoothed.map((v, j) => ({ time: bars[j]!.time as Time, value: v }));
       line.setData(data);
+    }
+    if (Object.keys(closedUpdates).length > 0) {
+      onClosedEmasUpdateRef.current?.(closedUpdates);
     }
   };
 
@@ -1167,16 +1177,28 @@ export default function Chart({
     const primaryPts = mapHtfEmaToChartTime(htfBars, cfg.period, chartBars, step);
     line.setData(primaryPts);
     const primaryKey = `${cfg.alertInterval}-${cfg.alertPeriod}`;
+    const closedUpdates: Record<string, number> = {};
+    const pickClosedHtfValue = (pts: { time: Time; value: number }[], alertStepSec: number): number | null => {
+      if (pts.length === 0) return null;
+      const lastTime = Number(pts[pts.length - 1]!.time);
+      const currentBucket = Math.floor(lastTime / alertStepSec) * alertStepSec;
+      for (let idx = pts.length - 1; idx >= 0; idx--) {
+        if (Number(pts[idx]!.time) < currentBucket) return pts[idx]!.value;
+      }
+      return pts[Math.max(0, pts.length - 2)]!.value;
+    };
     if (primaryPts.length > 0) {
       currentHtfEmaValuesRef.current.set(primaryKey, primaryPts[primaryPts.length - 1]!.value);
       htfEmaSeriesValuesRef.current.set(primaryKey, primaryPts.map((p) => p.value));
+      const closedVal = pickClosedHtfValue(primaryPts, HTF_INTERVAL_STEP[cfg.alertInterval]);
+      if (closedVal != null) closedUpdates[primaryKey] = Math.round(closedVal);
     } else {
       currentHtfEmaValuesRef.current.delete(primaryKey);
       htfEmaSeriesValuesRef.current.delete(primaryKey);
     }
     if (cfg.extraPeriods) {
       for (let i = 0; i < cfg.extraPeriods.length; i++) {
-        const extraCfg = cfg.extraPeriods[i]!;
+        const extraCfg: NonNullable<HtfEmaConfig["extraPeriods"]>[number] = cfg.extraPeriods[i]!;
         const extraLine = extras[i];
         if (extraLine) {
           const extraPts = mapHtfEmaToChartTime(htfBars, extraCfg.period, chartBars, step);
@@ -1185,12 +1207,17 @@ export default function Chart({
           if (extraPts.length > 0) {
             currentHtfEmaValuesRef.current.set(extraKey, extraPts[extraPts.length - 1]!.value);
             htfEmaSeriesValuesRef.current.set(extraKey, extraPts.map((p) => p.value));
+            const closedExtra = pickClosedHtfValue(extraPts, HTF_INTERVAL_STEP[extraCfg.alertInterval]);
+            if (closedExtra != null) closedUpdates[extraKey] = Math.round(closedExtra);
           } else {
             currentHtfEmaValuesRef.current.delete(extraKey);
             htfEmaSeriesValuesRef.current.delete(extraKey);
           }
         }
       }
+    }
+    if (Object.keys(closedUpdates).length > 0) {
+      onClosedEmasUpdateRef.current?.(closedUpdates);
     }
   };
 
