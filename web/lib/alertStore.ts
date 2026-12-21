@@ -15,6 +15,7 @@ export interface PriceAlert {
   id: string;
   kind: "price";
   price: number;
+  label?: string;
   speechText: string;
 }
 

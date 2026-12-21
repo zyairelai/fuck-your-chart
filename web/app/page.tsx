@@ -636,18 +636,34 @@ export default function Page() {
   const handleSetPriceAlert = useCallback((price: number, label: string) => {
     const rounded = Math.round(price);
     const id = `price-${rounded}`;
-    const speechText =
-      label === "Liquidity Pool"
-        ? `Price hits ${String(rounded).split("").join(" ")}`
-        : `Price touching ${label}`;
-    const alert: PriceAlert = { id, kind: "price", price, speechText };
+    let speechText: string;
+    if (label === "Liquidity Pool") {
+      speechText = `Price hits ${String(rounded).split("").join(" ")}`;
+    } else {
+      const sessionMatch = /^(\d{2})-(\d{2})\s+(High|Low)$/i.exec(label);
+      if (sessionMatch) {
+        const startHr = Number(sessionMatch[1]);
+        const side = sessionMatch[3]!;
+        const SESSION_NAMES: { name: string; utcStart: number }[] = [
+          { name: "Sydney", utcStart: 20 },
+          { name: "Asia", utcStart: 0 },
+          { name: "Frankfurt", utcStart: 4 },
+          { name: "London", utcStart: 8 },
+        ];
+        const matched = SESSION_NAMES.find((s) => (s.utcStart + tz + 24) % 24 === startHr);
+        speechText = matched ? `Price touching ${matched.name} ${side}` : `Price touching ${label}`;
+      } else {
+        speechText = `Price touching ${label}`;
+      }
+    }
+    const alert: PriceAlert = { id, kind: "price", price, label, speechText };
     setAlertState((prev) => {
       const prices = prev.prices.filter((a) => Math.round(a.price) !== rounded);
       const next = { ...prev, prices: [...prices, alert] };
       saveAlertState(next);
       return next;
     });
-  }, []);
+  }, [tz]);
 
   const handleCancelPriceAlert = useCallback((price: number) => {
     setAlertState((prev) => {
@@ -1191,9 +1207,11 @@ export default function Page() {
     ...alertState.prices
       .map((a) => {
         const isPool = /^Price hits\s+/i.test(a.speechText) || /Liquidity Pool/i.test(a.speechText);
-        const baseName = isPool
-          ? "Liquidity Pool"
-          : a.speechText.replace(/^Price touching\s+/i, "");
+        const baseName =
+          a.label ??
+          (isPool
+            ? "Liquidity Pool"
+            : a.speechText.replace(/^Price touching\s+/i, ""));
         return {
           id: a.id,
           price: a.price,
