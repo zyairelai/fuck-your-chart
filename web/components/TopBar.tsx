@@ -83,6 +83,8 @@ interface Props {
   beep5mEnabled?: boolean;
   onToggleBeep5m?: () => void;
   onTakeScreenshot?: () => void;
+  /** Optional external UTC date override (e.g. Alt+F replay jump); null resets back to today. */
+  externalDate?: string | null;
 }
 
 export default function TopBar({
@@ -103,6 +105,7 @@ export default function TopBar({
   beep5mEnabled = false,
   onToggleBeep5m,
   onTakeScreenshot,
+  externalDate,
 }: Props) {
   const [date, setDate] = useState(todayStr);
   const [calOpen, setCalOpen] = useState(false);
@@ -116,6 +119,17 @@ export default function TopBar({
 
   // Notify parent on mount and whenever date changes.
   useEffect(() => { onDateChange(date); }, [date, onDateChange]);
+
+  // Sync with external replay date (Alt+F jump or reset to today).
+  const prevExternalDateRef = useRef<string | null | undefined>(externalDate);
+  useEffect(() => {
+    if (externalDate && externalDate !== prevExternalDateRef.current) {
+      setDate(externalDate);
+    } else if (externalDate === null && prevExternalDateRef.current != null) {
+      setDate(todayStr());
+    }
+    prevExternalDateRef.current = externalDate;
+  }, [externalDate]);
 
   // Update to today at UTC+0 midnight rollover (08:00 AM UTC+8).
   useEffect(() => {

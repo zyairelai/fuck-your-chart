@@ -499,6 +499,89 @@ body {
   color: #2962ff;
 }
 
+/* Alt+F replay jump modal */
+.replay-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 14, 22, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.replay-modal {
+  background: #1e222d;
+  border: 1px solid #2962ff;
+  border-radius: 8px;
+  padding: 12px 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 280px;
+}
+
+.replay-modal-input {
+  width: 100%;
+  background: #131722;
+  border: 1px solid #2a2e39;
+  border-radius: 4px;
+  color: #e0e3eb;
+  font: 600 13px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  padding: 7px 10px;
+  outline: none;
+}
+
+.replay-modal-input:focus {
+  border-color: #2962ff;
+}
+
+.replay-modal-hint {
+  font-size: 11px;
+  color: #787b86;
+}
+
+/* Pause-mode -5m / +5m stepper in 5m chart bottom-center */
+.replay-stepper {
+  position: absolute;
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-step-btn {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 34, 45, 0.92);
+  border: 1px solid #2a2e39;
+  border-radius: 4px;
+  color: #d1d4dc;
+  font: 700 13px/1 "JetBrains Mono", ui-monospace, monospace;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+  user-select: none;
+}
+
+.replay-step-btn:hover:not(:disabled) {
+  background: #252a37;
+  border-color: #2962ff;
+  color: #ffffff;
+}
+
+.replay-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .cell {
   position: relative;
   display: flex;
@@ -814,11 +897,13 @@ body {
   pointer-events: auto;
 }
 
-.active-alert-item.tone-long {
+.active-alert-item.tone-long,
+.active-alert-price-above {
   color: #26a69a;
 }
 
-.active-alert-item.tone-short {
+.active-alert-item.tone-short,
+.active-alert-price-below {
   color: #ff5252;
 }
 

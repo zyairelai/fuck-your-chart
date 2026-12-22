@@ -40,7 +40,7 @@ function setLocalCustomLevels(levels: CustomLevel[]) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(STORAGE_KEY_CUSTOM_LEVELS, JSON.stringify(levels));
-  } catch {}
+  } catch { }
 }
 
 function areLevelsEqual(a: CustomLevel[], b: CustomLevel[]): boolean {
@@ -124,7 +124,7 @@ function resetLocalIfNewUtcDay(): boolean {
         return true;
       }
     }
-  } catch {}
+  } catch { }
   return false;
 }
 
@@ -149,7 +149,7 @@ function getLocalToggles(): LineToggles | null {
         weekend: parsed.weekend,
       };
     }
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -157,7 +157,7 @@ function setLocalToggles(t: LineToggles) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(STORAGE_KEY_TOGGLES, JSON.stringify(t));
-  } catch {}
+  } catch { }
 }
 
 function areTogglesEqual(a: LineToggles, b: LineToggles): boolean {
@@ -181,6 +181,7 @@ function drawDomTreeToCanvas(
     element.classList.contains("copy-toast-stack") ||
     element.classList.contains("screenshot-toast") ||
     element.classList.contains("screenshot-toast-anchor") ||
+    element.classList.contains("replay-stepper") ||
     element.classList.contains("chart-maximize-btn")
   ) {
     return;
@@ -328,8 +329,8 @@ export default function Page() {
     focusableChartId === "ha-top"
       ? chartConfig.charts.chart2.heikin
       : focusableChartId === "ha-bottom"
-      ? chartConfig.charts.chart3.heikin
-      : true;
+        ? chartConfig.charts.chart3.heikin
+        : true;
   const [mainHeikin, setMainHeikin] = useState(defaultMainHeikin);
   const [focusedChartHeikin, setFocusedChartHeikin] = useState(defaultFocusedHeikin);
   const [syncedHaHeikin, setSyncedHaHeikin] = useState(defaultSyncedHaHeikin);
@@ -493,6 +494,100 @@ export default function Page() {
   const [switchedLayout, setSwitchedLayout] = useState(chartConfig.charts.chart1.position === "right");
   const [invertedCharts, setInvertedCharts] = useState(false);
   const activeChartRef = useRef<"main" | "ha-top" | "ha-bottom">("main");
+  const [replayModalOpen, setReplayModalOpen] = useState(false);
+  const [replayInput, setReplayInput] = useState("");
+  const [replayTimestampSec, setReplayTimestampSec] = useState<number | null>(null);
+  const [replayUtcDate, setReplayUtcDate] = useState<string | null>(null);
+  const replayInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (replayModalOpen) {
+      setTimeout(() => replayInputRef.current?.focus(), 10);
+    }
+  }, [replayModalOpen]);
+
+  const handleReplaySubmit = useCallback(
+    (rawValue: string) => {
+      const trimmed = rawValue.trim();
+      const match = /^([A-Z0-9]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})$/i.exec(trimmed);
+      if (!match) {
+        setReplayTimestampSec(null);
+        setReplayUtcDate(null);
+        setReplayModalOpen(false);
+        return;
+      }
+      const year = Number(match[2]);
+      const month = Number(match[3]);
+      const day = Number(match[4]);
+      const hour = Number(match[5]);
+      const minute = Number(match[6]);
+      const checkLocal = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
+      const validParts =
+        checkLocal.getUTCFullYear() === year &&
+        checkLocal.getUTCMonth() === month - 1 &&
+        checkLocal.getUTCDate() === day &&
+        checkLocal.getUTCHours() === hour &&
+        checkLocal.getUTCMinutes() === minute;
+      const targetUtcMs = Date.UTC(year, month - 1, day, hour - tz, minute, 0);
+      if (!validParts || targetUtcMs > Date.now()) {
+        setReplayTimestampSec(null);
+        setReplayUtcDate(null);
+        setReplayModalOpen(false);
+        return;
+      }
+      setReplayTimestampSec(Math.floor(targetUtcMs / 1000));
+      setReplayUtcDate(new Date(targetUtcMs).toISOString().slice(0, 10));
+      setReplayModalOpen(false);
+    },
+    [tz],
+  );
+
+  const stepReplay = useCallback((deltaSec: number) => {
+    setReplayTimestampSec((prev) => {
+      if (prev === null) return null;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const next = prev + deltaSec;
+      if (next > nowSec) return prev;
+      setReplayUtcDate(new Date(next * 1000).toISOString().slice(0, 10));
+      return next;
+    });
+  }, []);
+
+  const renderReplayStepper = (tf: string) => {
+    if (replayTimestampSec === null) return null;
+    const stepSec = intervalToSeconds(tf);
+    if (!Number.isFinite(stepSec) || stepSec <= 0) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    return (
+      <div className="replay-stepper" aria-label={`Replay ${tf} stepper`}>
+        <button
+          type="button"
+          className="replay-step-btn"
+          title={`Previous ${tf} candle (-${tf})`}
+          aria-label={`Previous ${tf} candle (-${tf})`}
+          onClick={(e) => {
+            e.stopPropagation();
+            stepReplay(-stepSec);
+          }}
+        >
+          {"<"}
+        </button>
+        <button
+          type="button"
+          className="replay-step-btn"
+          title={`Next ${tf} candle (+${tf})`}
+          aria-label={`Next ${tf} candle (+${tf})`}
+          disabled={replayTimestampSec + stepSec > nowSec}
+          onClick={(e) => {
+            e.stopPropagation();
+            stepReplay(stepSec);
+          }}
+        >
+          {">"}
+        </button>
+      </div>
+    );
+  };
 
   const resetAllScales = useCallback(() => {
     rawResetViewRef.current?.();
@@ -542,6 +637,10 @@ export default function Page() {
       } else if (e.code === "KeyC") {
         e.preventDefault();
         cancelAllAlerts();
+      } else if (e.code === "KeyF") {
+        e.preventDefault();
+        setReplayInput("");
+        setReplayModalOpen(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -557,8 +656,8 @@ export default function Page() {
       ? maximizedChart === focusableChartId
         ? (singleTimeframe ?? (focusedChart ? focusedTimeframe : null))
         : focusedChart
-        ? focusedTimeframe
-        : null
+          ? focusedTimeframe
+          : null
       : null;
 
   useEffect(() => {
@@ -683,16 +782,16 @@ export default function Page() {
         const others = prev.signals.filter((s) => s.interval !== interval);
         const nextSignals: SignalAlert[] = nextDir
           ? [
-              ...others,
-              {
-                id,
-                kind: "signal",
-                interval,
-                direction: nextDir,
-                armedAtBarTime: currentBarTime,
-                speechText: `${intervalToLabel(interval)} ${nextDir} signal triggered`,
-              },
-            ]
+            ...others,
+            {
+              id,
+              kind: "signal",
+              interval,
+              direction: nextDir,
+              armedAtBarTime: currentBarTime,
+              speechText: `${intervalToLabel(interval)} ${nextDir} signal triggered`,
+            },
+          ]
           : others;
         const next = { ...prev, signals: nextSignals };
         saveAlertState(next);
@@ -949,7 +1048,7 @@ export default function Page() {
           if (Array.isArray(parsed)) {
             setCustomLevels((prev) => (areLevelsEqual(prev, parsed) ? prev : parsed));
           }
-        } catch {}
+        } catch { }
       }
     };
     window.addEventListener("storage", onStorage);
@@ -1030,10 +1129,10 @@ export default function Page() {
     const h = utc8Now.getUTCHours();
     const formingSession: SessionKey | null =
       h >= 16 && h < 20 ? "london"
-      : h >= 12 && h < 16 ? "frankfurt"
-      : h >= 8 && h < 12 ? "asia"
-      : h >= 4 && h < 8 ? "sydney"
-      : null;
+        : h >= 12 && h < 16 ? "frankfurt"
+          : h >= 8 && h < 12 ? "asia"
+            : h >= 4 && h < 8 ? "sydney"
+              : null;
     if (activeSession !== formingSession) return;
     const id = setInterval(() => {
       if (document.hidden || !selectedDateRef.current) return;
@@ -1093,7 +1192,7 @@ export default function Page() {
           if (typeof parsed.weekly === "boolean") {
             setToggles((prev) => (areTogglesEqual(prev, parsed) ? prev : parsed));
           }
-        } catch {}
+        } catch { }
       }
     };
     window.addEventListener("storage", onStorage);
@@ -1113,7 +1212,7 @@ export default function Page() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(next),
-      }).catch(() => {});
+      }).catch(() => { });
       return next;
     });
   }, []);
@@ -1135,24 +1234,24 @@ export default function Page() {
     maximizedChart === "main"
       ? (singleTimeframe ?? chartConfig.charts.chart1.interval)
       : mainSyncs
-      ? (selectedTimeframe ?? chartConfig.charts.chart1.interval)
-      : chartConfig.charts.chart1.interval;
+        ? (selectedTimeframe ?? chartConfig.charts.chart1.interval)
+        : chartConfig.charts.chart1.interval;
   const topHaInterval =
     maximizedChart === "ha-top"
       ? (singleTimeframe ?? (focusableChartId === "ha-top" && focusedChart ? (focusedTimeframe ?? chartConfig.charts.chart2.interval) : chartConfig.charts.chart2.interval))
       : focusableChartId === "ha-top" && focusedChart
-      ? (focusedTimeframe ?? chartConfig.charts.chart2.interval)
-      : haTopSyncs
-      ? (selectedTimeframe ?? chartConfig.charts.chart2.interval)
-      : chartConfig.charts.chart2.interval;
+        ? (focusedTimeframe ?? chartConfig.charts.chart2.interval)
+        : haTopSyncs
+          ? (selectedTimeframe ?? chartConfig.charts.chart2.interval)
+          : chartConfig.charts.chart2.interval;
   const haBottomInterval =
     maximizedChart === "ha-bottom"
       ? (singleTimeframe ?? chartConfig.charts.chart3.interval)
       : focusableChartId === "ha-bottom" && focusedChart
-      ? (focusedTimeframe ?? chartConfig.charts.chart3.interval)
-      : haBottomSyncs
-      ? (selectedTimeframe ?? chartConfig.charts.chart3.interval)
-      : chartConfig.charts.chart3.interval;
+        ? (focusedTimeframe ?? chartConfig.charts.chart3.interval)
+        : haBottomSyncs
+          ? (selectedTimeframe ?? chartConfig.charts.chart3.interval)
+          : chartConfig.charts.chart3.interval;
 
   const isSynchronized = selectedTimeframe !== null && maximizedChart === null;
 
@@ -1160,8 +1259,8 @@ export default function Page() {
     maximizedChart !== null
       ? singleTimeframe
       : focusedChart && focusableChartId !== null && expandedHaChart === null
-      ? focusedTimeframe
-      : selectedTimeframe;
+        ? focusedTimeframe
+        : selectedTimeframe;
 
   const intervalToSeconds = (tf: string): number => {
     const m = /^(\d+)([mhdw])$/i.exec(tf.trim());
@@ -1191,19 +1290,27 @@ export default function Page() {
           (a.chartId === "main"
             ? chartConfig.charts.chart1.interval
             : a.chartId === "ha-top"
-            ? chartConfig.charts.chart2.interval
-            : chartConfig.charts.chart3.interval);
+              ? chartConfig.charts.chart2.interval
+              : chartConfig.charts.chart3.interval);
         const closedVal = closedEmaPrices[`${tf}-${a.period}`];
         return {
           id: a.id,
           tf,
           period: a.period,
-          label: closedVal != null ? `${tf} ${a.period} EMA ${closedVal}` : `${tf} ${a.period} EMA`,
+          label: `${tf} ${a.period} EMA`,
+          priceText: closedVal != null ? String(closedVal) : undefined,
+          priceValue: closedVal,
           onCancel: () => handleCancelEmaAlertById(a.id),
         };
       })
       .sort((a, b) => intervalToSeconds(a.tf) - intervalToSeconds(b.tf) || a.period - b.period)
-      .map(({ id, label, onCancel }) => ({ id, label, onCancel })),
+      .map(({ id, label, priceText, priceValue, onCancel }) => ({
+        id,
+        label,
+        priceText,
+        priceValue,
+        onCancel,
+      })),
     ...alertState.prices
       .map((a) => {
         const isPool = /^Price hits\s+/i.test(a.speechText) || /Liquidity Pool/i.test(a.speechText);
@@ -1212,16 +1319,25 @@ export default function Page() {
           (isPool
             ? "Liquidity Pool"
             : a.speechText.replace(/^Price touching\s+/i, ""));
+        const rounded = Math.round(a.price);
         return {
           id: a.id,
           price: a.price,
           rank: priceLevelRank(baseName),
-          label: `${baseName} ${Math.round(a.price)}`,
+          label: baseName,
+          priceText: String(rounded),
+          priceValue: rounded,
           onCancel: () => handleCancelPriceAlert(a.price),
         };
       })
       .sort((a, b) => a.rank - b.rank || a.price - b.price)
-      .map(({ id, label, onCancel }) => ({ id, label, onCancel })),
+      .map(({ id, label, priceText, priceValue, onCancel }) => ({
+        id,
+        label,
+        priceText,
+        priceValue,
+        onCancel,
+      })),
     ...alertState.signals
       .map((s) => ({
         id: s.id,
@@ -1338,7 +1454,7 @@ export default function Page() {
         if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
           try {
             void navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          } catch {}
+          } catch { }
         }
 
         const now = new Date();
@@ -1385,6 +1501,7 @@ export default function Page() {
         beep5mEnabled={beep5mEnabled}
         onToggleBeep5m={toggleBeep5m}
         onTakeScreenshot={handleTakeScreenshot}
+        externalDate={replayUtcDate}
       />
       <main className={`page${switchedLayout ? " switched" : ""}${maximizedChart ? ` maximized-${maximizedChart}` : ""}`}>
         <div
@@ -1450,9 +1567,15 @@ export default function Page() {
             onToggleSwapLayout={maximizedChart === null ? toggleLayout : undefined}
             onCopyToast={(price) => pushChartToast("main", "copy", price, 3000)}
             onClosedEmasUpdate={handleClosedEmasUpdate}
+            replayTimestampSec={replayTimestampSec}
           />
+          {renderReplayStepper(rawInterval)}
           {chartToasts.some((t) => t.chartId === "main") && (
-            <div className="copy-toast-stack" role="status">
+            <div
+              className="copy-toast-stack"
+              style={replayTimestampSec !== null ? { bottom: "68px" } : undefined}
+              role="status"
+            >
               {chartToasts
                 .filter((t) => t.chartId === "main")
                 .map((toast) => (
@@ -1473,9 +1596,8 @@ export default function Page() {
           )}
         </div>
         <div
-          className={`cell chart-ha-top ${chartConfig.charts.chart2.position === "bottom" ? "pos-bottom" : "pos-top"}${
-            expandedHaChart === "ha-top" ? " expanded-ha" : expandedHaChart === "ha-bottom" ? " collapsed-ha" : ""
-          }`}
+          className={`cell chart-ha-top ${chartConfig.charts.chart2.position === "bottom" ? "pos-bottom" : "pos-top"}${expandedHaChart === "ha-top" ? " expanded-ha" : expandedHaChart === "ha-bottom" ? " collapsed-ha" : ""
+            }`}
           onPointerEnter={() => { activeChartRef.current = "ha-top"; }}
           onPointerDown={() => { activeChartRef.current = "ha-top"; }}
         >
@@ -1487,8 +1609,8 @@ export default function Page() {
               focusableChartId === "ha-top"
                 ? focusedChartHeikin
                 : syncedHaId === "ha-top"
-                ? syncedHaHeikin
-                : chartConfig.charts.chart2.heikin
+                  ? syncedHaHeikin
+                  : chartConfig.charts.chart2.heikin
             }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart2.emas)}
@@ -1535,14 +1657,20 @@ export default function Page() {
               syncedHaId === "ha-top"
                 ? handleToggleExtend
                 : focusableChartId === "ha-top"
-                ? () => handleToggleMaximize("ha-top")
-                : undefined
+                  ? () => handleToggleMaximize("ha-top")
+                  : undefined
             }
             onCopyToast={(price) => pushChartToast("ha-top", "copy", price, 3000)}
             onClosedEmasUpdate={handleClosedEmasUpdate}
+            replayTimestampSec={replayTimestampSec}
           />
+          {renderReplayStepper(topHaInterval)}
           {chartToasts.some((t) => t.chartId === "ha-top") && (
-            <div className="copy-toast-stack" role="status">
+            <div
+              className="copy-toast-stack"
+              style={replayTimestampSec !== null ? { bottom: "68px" } : undefined}
+              role="status"
+            >
               {chartToasts
                 .filter((t) => t.chartId === "ha-top")
                 .map((toast) => (
@@ -1563,9 +1691,8 @@ export default function Page() {
           )}
         </div>
         <div
-          className={`cell chart-ha-bottom ${chartConfig.charts.chart3.position === "top" ? "pos-top" : "pos-bottom"}${
-            expandedHaChart === "ha-bottom" ? " expanded-ha" : expandedHaChart === "ha-top" ? " collapsed-ha" : ""
-          }`}
+          className={`cell chart-ha-bottom ${chartConfig.charts.chart3.position === "top" ? "pos-top" : "pos-bottom"}${expandedHaChart === "ha-bottom" ? " expanded-ha" : expandedHaChart === "ha-top" ? " collapsed-ha" : ""
+            }`}
           onPointerEnter={() => { activeChartRef.current = "ha-bottom"; }}
           onPointerDown={() => { activeChartRef.current = "ha-bottom"; }}
         >
@@ -1577,8 +1704,8 @@ export default function Page() {
               focusableChartId === "ha-bottom"
                 ? focusedChartHeikin
                 : syncedHaId === "ha-bottom"
-                ? syncedHaHeikin
-                : chartConfig.charts.chart3.heikin
+                  ? syncedHaHeikin
+                  : chartConfig.charts.chart3.heikin
             }
             emas={ALL_EMAS}
             defaultEmaOff={getEmaOff(chartConfig.charts.chart3.emas)}
@@ -1625,14 +1752,20 @@ export default function Page() {
               syncedHaId === "ha-bottom"
                 ? handleToggleExtend
                 : focusableChartId === "ha-bottom"
-                ? () => handleToggleMaximize("ha-bottom")
-                : undefined
+                  ? () => handleToggleMaximize("ha-bottom")
+                  : undefined
             }
             onCopyToast={(price) => pushChartToast("ha-bottom", "copy", price, 3000)}
             onClosedEmasUpdate={handleClosedEmasUpdate}
+            replayTimestampSec={replayTimestampSec}
           />
+          {renderReplayStepper(haBottomInterval)}
           {chartToasts.some((t) => t.chartId === "ha-bottom") && (
-            <div className="copy-toast-stack" role="status">
+            <div
+              className="copy-toast-stack"
+              style={replayTimestampSec !== null ? { bottom: "68px" } : undefined}
+              role="status"
+            >
               {chartToasts
                 .filter((t) => t.chartId === "ha-bottom")
                 .map((toast) => (
@@ -1667,6 +1800,41 @@ export default function Page() {
           <option value={8}>UTC+8</option>
         </select>
       </div>
+
+      {replayModalOpen && (
+        <div
+          className="replay-modal-backdrop"
+          onClick={() => setReplayModalOpen(false)}
+        >
+          <form
+            className="replay-modal"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleReplaySubmit(replayInput);
+            }}
+          >
+            <input
+              ref={replayInputRef}
+              type="text"
+              className="replay-modal-input"
+              value={replayInput}
+              onChange={(e) => setReplayInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setReplayModalOpen(false);
+                }
+              }}
+              placeholder="BTCUSDT_20YY-MM-DD_HH_MM"
+              aria-label="Jump to screenshot timestamp"
+            />
+            <span className="replay-modal-hint">
+              Enter screenshot name to jump back, or blank/invalid to reset to live
+            </span>
+          </form>
+        </div>
+      )}
     </>
   );
 }

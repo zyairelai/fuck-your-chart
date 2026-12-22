@@ -553,7 +553,14 @@ interface Props {
   isFocused?: boolean;
   onToggleFocus?: () => void;
   /** Optional list of active alerts to display inside this chart's bottom-left (above delta pane). */
-  activeAlertItems?: { id: string; label: string; tone?: "long" | "short"; onCancel: () => void }[];
+  activeAlertItems?: {
+    id: string;
+    label: string;
+    priceText?: string;
+    priceValue?: number;
+    tone?: "long" | "short";
+    onCancel: () => void;
+  }[];
   /** Invert price scale (turn chart upside down, like TradingView Alt+I). */
   inverted?: boolean;
   /** Top/bottom price-scale margin fraction (0.2 for full-height half-screen panels, 0.08 for stacked panels). */
@@ -569,6 +576,8 @@ interface Props {
   onCopyToast?: (price: string) => void;
   /** Reports rounded -2 (closed) EMA values keyed by "${interval}-${period}". */
   onClosedEmasUpdate?: (values: Record<string, number>) => void;
+  /** Historical replay target timestamp in UTC seconds (null = live mode). */
+  replayTimestampSec?: number | null;
 }
 
 export default function Chart({
@@ -627,6 +636,7 @@ export default function Chart({
   onToggleSwapLayout,
   onCopyToast,
   onClosedEmasUpdate,
+  replayTimestampSec = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -636,6 +646,8 @@ export default function Chart({
   onCopyToastRef.current = onCopyToast;
   const onClosedEmasUpdateRef = useRef(onClosedEmasUpdate);
   onClosedEmasUpdateRef.current = onClosedEmasUpdate;
+  const replayTimestampSecRef = useRef<number | null>(replayTimestampSec);
+  replayTimestampSecRef.current = replayTimestampSec;
   const onChartDoubleClickRef = useRef(onChartDoubleClick);
   onChartDoubleClickRef.current = onChartDoubleClick;
   const isMaximizedRef = useRef(isMaximized);
@@ -785,6 +797,9 @@ export default function Chart({
     });
   };
   const [copyToasts, setCopyToasts] = useState<{ id: number; text: string }[]>([]);
+  const [liveClose, setLiveClose] = useState<number | null>(null);
+  const activeAlertItemsRef = useRef(activeAlertItems);
+  activeAlertItemsRef.current = activeAlertItems;
   const [footprintEnabled, setFootprintEnabled] = useState(allowFootprint && defaultFootprintEnabled);
   const footprintEnabledRef = useRef(allowFootprint && defaultFootprintEnabled);
   const [internalLevelsEnabled, setInternalLevelsEnabled] = useState(defaultLevelsEnabled);
@@ -1248,8 +1263,17 @@ export default function Chart({
   const startHtfDataFeed = async (htfInterval: HtfInterval) => {
     if (htfLoadingRef.current[htfInterval]) return; // already loading; paint will happen when done
     htfLoadingRef.current[htfInterval] = true;
+    const replayTs = replayTimestampSecRef.current;
     try {
-      const klines = await fetchLatestKlines(htfInterval, 1000, symbol);
+      const klines =
+        replayTs != null
+          ? await fetchOlderKlines(
+              htfInterval,
+              Math.min(Date.now(), replayTs * 1000),
+              1000,
+              symbol,
+            )
+          : await fetchLatestKlines(htfInterval, 1000, symbol);
       if (klines.length > 0) {
         let allHtf = cleanAndSort(klines);
         const oldestChartTime = cacheRef.current.length > 0 ? cacheRef.current[0]!.time : 0;
@@ -1284,11 +1308,13 @@ export default function Chart({
           repaintHtfInterval(htfInterval);
         }
       } catch { }
-      if (htfIntervalRefCountRef.current[htfInterval] > 0) {
+      if (htfIntervalRefCountRef.current[htfInterval] > 0 && replayTimestampSecRef.current == null) {
         htfPollTimerRef.current[htfInterval] = setTimeout(poll, 5000);
       }
     };
-    htfPollTimerRef.current[htfInterval] = setTimeout(poll, 5000);
+    if (replayTs == null) {
+      htfPollTimerRef.current[htfInterval] = setTimeout(poll, 5000);
+    }
   };
 
   /** Toggle a single HTF EMA key on/off. */
@@ -1482,6 +1508,9 @@ export default function Chart({
     rebuildHoverData(merged, series);
 
     // Always update tab title even when tab is hidden — document.title works in background tabs
+    if (merged.length > 0 && activeAlertItemsRef.current.length > 0) {
+      setLiveClose(merged[merged.length - 1]!.close);
+    }
     if (!heikinRef.current && series.length > 0) {
       const lastBar = series[series.length - 1]!;
       setTabTitle(lastBar.close);
@@ -1531,8 +1560,8 @@ export default function Chart({
       }
     }
 
-    // --- Alert checking (raw candle high/low on live bar + just-closed bar on rollover) ---
-    if (alertReadyRef.current && merged.length > 0) {
+    // --- Alert checking (live mode only; suppressed in historical replay) ---
+    if (replayTimestampSecRef.current == null && alertReadyRef.current && merged.length > 0) {
       const liveRaw = merged[merged.length - 1]!;
       const prevRaw = isNewBar && merged.length >= 2 ? merged[merged.length - 2]! : null;
       const lastIdx = series.length - 1;
@@ -2193,9 +2222,9 @@ export default function Chart({
 
       setEditingLevel(false);
 
-      // --- EMA proximity detection (chart 50 & 200 EMA + enabled HTF EMAs, within 10 px at clicked X) ---
+      // --- EMA proximity detection (disabled in historical pause mode) ---
       const emaCandidates: { period: number; hasAlert: boolean; interval: string; diff: number }[] = [];
-      if (series && el) {
+      if (replayTimestampSecRef.current == null && series && el) {
         const rect = el.getBoundingClientRect();
         const clickX = e.clientX - rect.left;
         const clickY = e.clientY - rect.top;
@@ -2263,9 +2292,9 @@ export default function Chart({
         interval: emaInterval,
       }));
 
-      // --- Price-level proximity detection (all zone + custom lines within 12 px, sorted by TF priority) ---
+      // --- Price-level proximity detection (disabled in historical pause mode) ---
       const priceCandidates: { price: number; hasAlert: boolean; label: string; diff: number }[] = [];
-      if (allowPriceAlertsRef.current && series && el) {
+      if (replayTimestampSecRef.current == null && allowPriceAlertsRef.current && series && el) {
         const rect = el.getBoundingClientRect();
         const clickY = e.clientY - rect.top;
         for (const { price, label } of copyableZonePricesRef.current) {
@@ -2518,16 +2547,30 @@ export default function Chart({
   // --- Polling: initial history load + poll every :00, :05, :10, ..., :55 seconds mark ---
   useEffect(() => {
     let cancelled = false;
+    const replayTs = replayTimestampSec;
+
+    // Clear HTF cache when switching between live and replay timestamps
+    htfCacheRef.current = { "5m": [], "15m": [], "1h": [], "4h": [] };
 
     const loadInitial = async () => {
       try {
         setStatus("connecting");
-        const snapshot = await fetchLatestKlines(interval, 1000, symbol);
+        const snapshot =
+          replayTs != null
+            ? await fetchOlderKlines(
+                interval,
+                Math.min(Date.now(), replayTs * 1000),
+                1000,
+                symbol,
+              )
+            : await fetchLatestKlines(interval, 1000, symbol);
         if (cancelled || !candleRef.current || snapshot.length === 0) return;
 
         const clean = cleanAndSort(snapshot);
         cacheRef.current = clean;
-        seedHistory(interval, clean, symbol);
+        if (replayTs == null) {
+          seedHistory(interval, clean, symbol);
+        }
 
         let series: Kline[];
         if (heikinRef.current) {
@@ -2558,6 +2601,9 @@ export default function Chart({
 
         if (series.length > 0) {
           const lastBar = series[series.length - 1]!;
+          if (clean.length > 0 && activeAlertItemsRef.current.length > 0) {
+            setLiveClose(clean[clean.length - 1]!.close);
+          }
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           futureRef.current?.setData(futureWhitespace(lastBar.time, interval) as any);
           if (!heikinRef.current) setTabTitle(lastBar.close);
@@ -2566,7 +2612,7 @@ export default function Chart({
         recomputeEmas(clean);
         paintLatestOhlc();
         updateClosePriceLine();
-        alertReadyRef.current = true;
+        alertReadyRef.current = replayTs == null;
         requestAnimationFrame(() => {
           requestAnimationFrame(() => applyDefaultView());
         });
@@ -2609,14 +2655,16 @@ export default function Chart({
       }, delay);
     };
 
-    scheduleNextPoll();
+    if (replayTs == null) {
+      scheduleNextPoll();
+    }
 
     const onVisibilityChange = () => {
       if (document.hidden) {
         tabHiddenRef.current = true;
       } else {
         tabHiddenRef.current = false;
-        void pollLatest();
+        if (replayTs == null) void pollLatest();
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -2626,7 +2674,7 @@ export default function Chart({
       if (cancelPollTimer !== null) cancelPollTimer();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [interval, symbol]);
+  }, [interval, symbol, replayTimestampSec]);
 
   // Instant in-memory Heikin Ashi <-> Raw swap (no network fetch or view reset)
   useEffect(() => {
@@ -2918,22 +2966,41 @@ export default function Chart({
           style={{ bottom: allowFootprint && footprintEnabled ? "100px" : "34px" }}
           aria-label="Active alerts"
         >
-          {activeAlertItems.map((item) => (
-            <div key={item.id} className={`active-alert-item${item.tone ? ` tone-${item.tone}` : ""}`}>
-              <button
-                type="button"
-                className="active-alert-remove"
-                title="Cancel alert"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  item.onCancel();
-                }}
-              >
-                ×
-              </button>
-              <span>🔔 {item.label}</span>
-            </div>
-          ))}
+          {activeAlertItems.map((item) => {
+            const currentRef = liveClose ?? cacheRef.current[cacheRef.current.length - 1]?.close ?? null;
+            const priceTone =
+              item.priceValue != null && currentRef != null
+                ? item.priceValue > currentRef
+                  ? "above"
+                  : item.priceValue < currentRef
+                  ? "below"
+                  : undefined
+                : undefined;
+            return (
+              <div key={item.id} className={`active-alert-item${item.tone ? ` tone-${item.tone}` : ""}`}>
+                <button
+                  type="button"
+                  className="active-alert-remove"
+                  title="Cancel alert"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    item.onCancel();
+                  }}
+                >
+                  ×
+                </button>
+                <span>
+                  🔔 {item.label}
+                  {item.priceText && (
+                    <span className={priceTone ? ` active-alert-price-${priceTone}` : ""}>
+                      {" "}
+                      {item.priceText}
+                    </span>
+                  )}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
 
