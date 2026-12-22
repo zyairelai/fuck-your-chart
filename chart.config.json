@@ -27,7 +27,7 @@
         "200": true
       },
       "htfEmas": {
-        "15m200": false,
+        "15m200": true,
         "1h200": false,
         "4h200": false
       }
@@ -43,6 +43,11 @@
         "20": true,
         "50": true,
         "200": true
+      },
+      "htfEmas": {
+        "15m200": false,
+        "1h200": false,
+        "4h200": false
       }
     },
     "chart3": {

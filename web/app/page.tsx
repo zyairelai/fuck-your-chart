@@ -22,6 +22,11 @@ const DEFAULT_HTF_EMA: Record<HtfEmaKey, boolean> = {
   "1h200": Boolean(chartConfig.charts.chart1.htfEmas["1h200"]),
   "4h200": Boolean(chartConfig.charts.chart1.htfEmas["4h200"]),
 };
+const DEFAULT_HTF_EMA_3M: Record<HtfEmaKey, boolean> = {
+  "15m200": Boolean(chartConfig.charts.chart2.htfEmas?.["15m200"]),
+  "1h200": Boolean(chartConfig.charts.chart2.htfEmas?.["1h200"]),
+  "4h200": Boolean(chartConfig.charts.chart2.htfEmas?.["4h200"]),
+};
 const STORAGE_KEY_CUSTOM_LEVELS = "fuck-your-chart:custom-levels:v1";
 
 function getLocalCustomLevels(): CustomLevel[] {
@@ -420,20 +425,22 @@ export default function Page() {
   };
 
   const handleTimeframeChange = (tf: string | null) => {
-    // Reset HTF EMA chips and return all charts to config default candle mode on TF change.
-    const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
+    // Reset HTF EMA chips to config defaults and return all charts to config default candle mode on TF change.
+    const defaultMainHtf: Record<HtfEmaKey, boolean> = { ...DEFAULT_HTF_EMA };
     resetAllHeikin();
     if (maximizedChart !== null) {
-      setHtfEnabled(allOff);
+      setHtfEnabled(defaultMainHtf);
+      setHtfEnabled3m({ ...DEFAULT_HTF_EMA_3M });
       setSingleTimeframe(tf);
       return;
     }
     if (focusedChart && focusableChartId !== null && expandedHaChart === null) {
+      setHtfEnabled3m({ ...DEFAULT_HTF_EMA_3M });
       setFocusedTimeframe(tf);
       return;
     }
     linkedTimeScales.current = [];
-    setHtfEnabled(allOff);
+    setHtfEnabled(defaultMainHtf);
     setSelectedTimeframe(tf);
   };
 
@@ -457,7 +464,7 @@ export default function Page() {
       // Returning from 2-layout -> 3-layout: cancel synced TF so 15m & 5m return to default
       linkedTimeScales.current = [];
       setSelectedTimeframe(null);
-      setHtfEnabled({ "15m200": false, "1h200": false, "4h200": false });
+      setHtfEnabled({ ...DEFAULT_HTF_EMA });
     }
     const timer = setTimeout(() => {
       window.dispatchEvent(new Event("resize"));
@@ -466,8 +473,8 @@ export default function Page() {
   }, [expandedHaChart]);
 
   const handleToggleMaximize = (chartId: "main" | "ha-top" | "ha-bottom") => {
-    const allOff: Record<HtfEmaKey, boolean> = { "15m200": false, "1h200": false, "4h200": false };
-    setHtfEnabled(allOff);
+    setHtfEnabled({ ...DEFAULT_HTF_EMA });
+    setHtfEnabled3m({ ...DEFAULT_HTF_EMA_3M });
     resetAllHeikin();
     if (maximizedChart === chartId) {
       setMaximizedChart(null);
@@ -676,9 +683,14 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusableActiveSwitchedTf, focusableChartId]);
   const [htfEnabled, setHtfEnabled] = useState<Record<HtfEmaKey, boolean>>(() => ({ ...DEFAULT_HTF_EMA }));
+  const [htfEnabled3m, setHtfEnabled3m] = useState<Record<HtfEmaKey, boolean>>(() => ({ ...DEFAULT_HTF_EMA_3M }));
 
   const handleHtfEnabledChange = useCallback((next: Record<HtfEmaKey, boolean>) => {
     setHtfEnabled(next);
+  }, []);
+
+  const handleHtfEnabled3mChange = useCallback((next: Record<HtfEmaKey, boolean>) => {
+    setHtfEnabled3m(next);
   }, []);
 
   // ── Alert state ────────────────────────────────────────────────────────────
@@ -1616,6 +1628,10 @@ export default function Page() {
             defaultEmaOff={getEmaOff(chartConfig.charts.chart2.emas)}
             allowFootprint={false}
             defaultFootprintEnabled={false}
+            allowHtfEma={true}
+            allowedHtfKeys={["15m200"]}
+            htfEnabled={htfEnabled3m}
+            onHtfEnabledChange={handleHtfEnabled3mChange}
             levelsEnabled={levelsEnabledHaTop}
             onLevelsEnabledChange={setLevelsEnabledHaTop}
             tz={tz}

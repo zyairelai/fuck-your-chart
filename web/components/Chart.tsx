@@ -518,6 +518,8 @@ interface Props {
   onLinkedCrosshair?: (id: LinkedCrosshairId, time: number | null) => void;
   /** Enable 1h / 4h higher-timeframe EMA toggles (50 & 200 EMA from those TFs). */
   allowHtfEma?: boolean;
+  /** Optional subset of HTF EMA chips to display (defaults to all). */
+  allowedHtfKeys?: HtfEmaKey[];
   htfEnabled?: Record<HtfEmaKey, boolean>;
   onHtfEnabledChange?: (state: Record<HtfEmaKey, boolean>) => void;
   onRegisterScreenshot?: (getScreenshot: (() => HTMLCanvasElement | null) | null) => void;
@@ -606,6 +608,7 @@ export default function Chart({
   registerLinkedCrosshair,
   onLinkedCrosshair,
   allowHtfEma = false,
+  allowedHtfKeys,
   htfEnabled: htfEnabledProp,
   onHtfEnabledChange,
   onRegisterScreenshot,
@@ -2698,6 +2701,32 @@ export default function Chart({
     paintLatestOhlc();
   }, [heikin]);
 
+  // Sync HTF line visibility when htfEnabledProp is updated externally (e.g. layout/TF reset)
+  useEffect(() => {
+    if (!allowHtfEma || !htfEnabledProp || !chartReady) return;
+    for (const cfg of HTF_EMA_CONFIGS) {
+      const isNowOn = Boolean(htfEnabledProp[cfg.key]);
+      const line = htfLineRefs.current[cfg.key];
+      const extras = htfExtraLineRefs.current[cfg.key] ?? [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      line?.applyOptions({ visible: isNowOn } as any);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      for (const extraLine of extras) extraLine.applyOptions({ visible: isNowOn } as any);
+      if (isNowOn) {
+        if (htfCacheRef.current[cfg.interval].length > 0) {
+          paintOneHtfEma(cfg);
+        } else if (!htfLoadingRef.current[cfg.interval]) {
+          htfIntervalRefCountRef.current[cfg.interval] =
+            (htfIntervalRefCountRef.current[cfg.interval] || 0) + 1;
+          void startHtfDataFeed(cfg.interval);
+        }
+      } else {
+        paintOneHtfEma(cfg);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [htfEnabledProp, allowHtfEma, chartReady]);
+
   // Toggle inverted price scale (Alt+I)
   useEffect(() => {
     rightScaleRef.current?.applyOptions({ invertScale: inverted });
@@ -2851,8 +2880,9 @@ export default function Chart({
                   </button>
                 )}
                 {emaLegend}
-                {allowHtfEma && HTF_EMA_CONFIGS.map((cfg) => (
-                  <button
+                {allowHtfEma &&
+                  HTF_EMA_CONFIGS.filter((cfg) => !allowedHtfKeys || allowedHtfKeys.includes(cfg.key)).map((cfg) => (
+                    <button
                     key={cfg.key}
                     type="button"
                     className={`footprint-chip${htfEnabled[cfg.key] ? " active" : " off"}`}
