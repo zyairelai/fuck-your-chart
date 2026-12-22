@@ -523,19 +523,42 @@ body {
   min-width: 280px;
 }
 
-.replay-modal-input {
+.replay-input-wrap {
+  position: relative;
   width: 100%;
   background: #131722;
   border: 1px solid #2a2e39;
   border-radius: 4px;
+}
+
+.replay-input-wrap:focus-within {
+  border-color: #2962ff;
+}
+
+.replay-modal-ghost {
+  position: absolute;
+  inset: 0;
+  padding: 7px 10px;
+  font: 600 13px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.replay-modal-ghost-rest {
+  color: #5d606b;
+}
+
+.replay-modal-input {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  background: transparent;
+  border: none;
   color: #e0e3eb;
   font: 600 13px/1.4 "JetBrains Mono", ui-monospace, monospace;
   padding: 7px 10px;
   outline: none;
-}
-
-.replay-modal-input:focus {
-  border-color: #2962ff;
 }
 
 .replay-modal-hint {

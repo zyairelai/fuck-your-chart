@@ -516,7 +516,7 @@ export default function Page() {
   const handleReplaySubmit = useCallback(
     (rawValue: string) => {
       const trimmed = rawValue.trim();
-      const match = /^([A-Z0-9]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})$/i.exec(trimmed);
+      const match = /^([A-Z0-9]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})[-_](\d{2})$/i.exec(trimmed);
       if (!match) {
         setReplayTimestampSec(null);
         setReplayUtcDate(null);
@@ -548,6 +548,11 @@ export default function Page() {
     },
     [tz],
   );
+
+  const exitReplayMode = useCallback(() => {
+    setReplayTimestampSec(null);
+    setReplayUtcDate(null);
+  }, []);
 
   const stepReplay = useCallback((deltaSec: number) => {
     setReplayTimestampSec((prev) => {
@@ -1580,6 +1585,7 @@ export default function Page() {
             onCopyToast={(price) => pushChartToast("main", "copy", price, 3000)}
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
+            onExitReplay={exitReplayMode}
           />
           {renderReplayStepper(rawInterval)}
           {chartToasts.some((t) => t.chartId === "main") && (
@@ -1679,6 +1685,7 @@ export default function Page() {
             onCopyToast={(price) => pushChartToast("ha-top", "copy", price, 3000)}
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
+            onExitReplay={exitReplayMode}
           />
           {renderReplayStepper(topHaInterval)}
           {chartToasts.some((t) => t.chartId === "ha-top") && (
@@ -1774,6 +1781,7 @@ export default function Page() {
             onCopyToast={(price) => pushChartToast("ha-bottom", "copy", price, 3000)}
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
+            onExitReplay={exitReplayMode}
           />
           {renderReplayStepper(haBottomInterval)}
           {chartToasts.some((t) => t.chartId === "ha-bottom") && (
@@ -1830,21 +1838,42 @@ export default function Page() {
               handleReplaySubmit(replayInput);
             }}
           >
-            <input
-              ref={replayInputRef}
-              type="text"
-              className="replay-modal-input"
-              value={replayInput}
-              onChange={(e) => setReplayInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setReplayModalOpen(false);
-                }
-              }}
-              placeholder="BTCUSDT_20YY-MM-DD_HH_MM"
-              aria-label="Jump to screenshot timestamp"
-            />
+            <div className="replay-input-wrap">
+              <div className="replay-modal-ghost" aria-hidden="true">
+                <span style={{ visibility: "hidden" }}>{replayInput}</span>
+                <span className="replay-modal-ghost-rest">
+                  {"BTCUSDT_20YY-MM-DD_HH-MM".slice(replayInput.length)}
+                </span>
+              </div>
+              <input
+                ref={replayInputRef}
+                type="text"
+                className="replay-modal-input"
+                value={replayInput}
+                onChange={(e) => {
+                  let next = e.target.value;
+                  if (next.length === replayInput.length + 1) {
+                    if (/^[A-Z0-9]+_\d{4}$/i.test(next)) next += "-";
+                    else if (/^[A-Z0-9]+_\d{4}-\d{2}$/i.test(next)) next += "-";
+                    else if (/^[A-Z0-9]+_\d{4}-\d{2}-\d{2}$/i.test(next)) next += "_";
+                    else if (/^[A-Z0-9]+_\d{4}-\d{2}-\d{2}_\d{2}$/i.test(next)) next += "-";
+                  }
+                  setReplayInput(next);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Tab") {
+                    e.preventDefault();
+                    if (replayInput.length < "BTCUSDT_202".length) {
+                      setReplayInput("BTCUSDT_202");
+                    }
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setReplayModalOpen(false);
+                  }
+                }}
+                aria-label="Jump to screenshot timestamp"
+              />
+            </div>
             <span className="replay-modal-hint">
               Enter screenshot name to jump back, or blank/invalid to reset to live
             </span>

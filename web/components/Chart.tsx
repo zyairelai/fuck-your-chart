@@ -580,6 +580,8 @@ interface Props {
   onClosedEmasUpdate?: (values: Record<string, number>) => void;
   /** Historical replay target timestamp in UTC seconds (null = live mode). */
   replayTimestampSec?: number | null;
+  /** Called when "Exit Playback Mode" is clicked in the right-click menu. */
+  onExitReplay?: () => void;
 }
 
 export default function Chart({
@@ -640,6 +642,7 @@ export default function Chart({
   onCopyToast,
   onClosedEmasUpdate,
   replayTimestampSec = null,
+  onExitReplay,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -651,6 +654,8 @@ export default function Chart({
   onClosedEmasUpdateRef.current = onClosedEmasUpdate;
   const replayTimestampSecRef = useRef<number | null>(replayTimestampSec);
   replayTimestampSecRef.current = replayTimestampSec;
+  const onExitReplayRef = useRef(onExitReplay);
+  onExitReplayRef.current = onExitReplay;
   const onChartDoubleClickRef = useRef(onChartDoubleClick);
   onChartDoubleClickRef.current = onChartDoubleClick;
   const isMaximizedRef = useRef(isMaximized);
@@ -1299,7 +1304,7 @@ export default function Chart({
     }
 
     const poll = async () => {
-      if (htfIntervalRefCountRef.current[htfInterval] === 0) return; // all keys off
+      if (htfIntervalRefCountRef.current[htfInterval] === 0 || replayTimestampSecRef.current != null) return;
       try {
         const latest = await fetchLatestKlines(htfInterval, 10, symbol);
         if (latest.length > 0) {
@@ -2552,8 +2557,10 @@ export default function Chart({
     let cancelled = false;
     const replayTs = replayTimestampSec;
 
-    // Clear HTF cache when switching between live and replay timestamps
+    // Stop any live HTF polls and clear stale HTF cache when switching live <-> replay timestamps
+    (["5m", "15m", "1h", "4h"] as HtfInterval[]).forEach(stopHtfDataFeed);
     htfCacheRef.current = { "5m": [], "15m": [], "1h": [], "4h": [] };
+    repaintAllHtfEmas();
 
     const loadInitial = async () => {
       try {
@@ -2613,6 +2620,16 @@ export default function Chart({
         }
 
         recomputeEmas(clean);
+        if (allowHtfEma) {
+          repaintAllHtfEmas();
+          const startedIntervals = new Set<HtfInterval>();
+          for (const cfg of HTF_EMA_CONFIGS) {
+            if (htfEnabledRef.current[cfg.key] && !startedIntervals.has(cfg.interval)) {
+              startedIntervals.add(cfg.interval);
+              void startHtfDataFeed(cfg.interval);
+            }
+          }
+        }
         paintLatestOhlc();
         updateClosePriceLine();
         alertReadyRef.current = replayTs == null;
@@ -3092,6 +3109,21 @@ export default function Chart({
             <span>Inverse All Chart</span>
             <span className="context-menu-shortcut">Alt + I</span>
           </button>
+          {replayTimestampSec != null && onExitReplayRef.current && (
+            <button
+              className="context-menu-item danger"
+              onClick={() => {
+                onExitReplayRef.current?.();
+                setContextMenu(null);
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+              <span>Exit Playback Mode</span>
+            </button>
+          )}
           {/* EMA Alerts (all matching EMAs within 10 px, sorted closest first) */}
           {contextMenu.emaContexts &&
             contextMenu.emaContexts.length > 0 &&
