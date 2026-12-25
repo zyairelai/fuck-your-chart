@@ -3,7 +3,8 @@
   "timezone": 8,
   "defaultLayout": {
     "twoPanelDefault": false,
-    "focused": true
+    "focused": true,
+    "hoverPriceScaleLabels": false
   },
   "levels": {
     "weekend": false,

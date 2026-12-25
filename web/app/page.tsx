@@ -1586,6 +1586,7 @@ export default function Page() {
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
             onExitReplay={exitReplayMode}
+            hoverPriceScaleLabels={Boolean(chartConfig.defaultLayout.hoverPriceScaleLabels)}
           />
           {renderReplayStepper(rawInterval)}
           {chartToasts.some((t) => t.chartId === "main") && (
@@ -1686,6 +1687,7 @@ export default function Page() {
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
             onExitReplay={exitReplayMode}
+            hoverPriceScaleLabels={Boolean(chartConfig.defaultLayout.hoverPriceScaleLabels)}
           />
           {renderReplayStepper(topHaInterval)}
           {chartToasts.some((t) => t.chartId === "ha-top") && (
@@ -1782,6 +1784,7 @@ export default function Page() {
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
             onExitReplay={exitReplayMode}
+            hoverPriceScaleLabels={Boolean(chartConfig.defaultLayout.hoverPriceScaleLabels)}
           />
           {renderReplayStepper(haBottomInterval)}
           {chartToasts.some((t) => t.chartId === "ha-bottom") && (

@@ -582,6 +582,8 @@ interface Props {
   replayTimestampSec?: number | null;
   /** Called when "Exit Playback Mode" is clicked in the right-click menu. */
   onExitReplay?: () => void;
+  /** When true, price-level axis labels only show while hovering the right price scale. */
+  hoverPriceScaleLabels?: boolean;
 }
 
 export default function Chart({
@@ -643,6 +645,7 @@ export default function Chart({
   onClosedEmasUpdate,
   replayTimestampSec = null,
   onExitReplay,
+  hoverPriceScaleLabels = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -783,14 +786,17 @@ export default function Chart({
   const htfIntervalRefCountRef = useRef<Record<HtfInterval, number>>({ "5m": 0, "15m": 0, "1h": 0, "4h": 0 });
 
   const priceScaleHoveredRef = useRef(false);
+  const hoverPriceScaleLabelsRef = useRef(hoverPriceScaleLabels);
+  hoverPriceScaleLabelsRef.current = hoverPriceScaleLabels;
 
   const updateZoneLabelVisibility = () => {
     const pane = chartRef.current?.panes()[0]?.getHTMLElement();
     const series = candleRef.current;
     if (!pane || !series) return;
+    const canShow = !hoverPriceScaleLabelsRef.current || priceScaleHoveredRef.current;
     for (const zoneLine of zoneLinesRef.current) {
       const y = series.priceToCoordinate(zoneLine.price);
-      const visible = priceScaleHoveredRef.current && y !== null && y >= 0 && y <= pane.clientHeight;
+      const visible = canShow && y !== null && y >= 0 && y <= pane.clientHeight;
       if (visible === zoneLine.labelVisible) continue;
       zoneLine.labelVisible = visible;
       zoneLine.line.applyOptions({ axisLabelVisible: visible });
