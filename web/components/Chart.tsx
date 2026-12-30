@@ -2763,7 +2763,7 @@ export default function Chart({
   }, [scaleMargin]);
 
   const fmt = (n: number | null) =>
-    n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 
   // EMA legend chips — 10/20 grouped together, 50 and 200 individual.

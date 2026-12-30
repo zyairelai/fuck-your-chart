@@ -1636,7 +1636,7 @@ export default function Page() {
             allowFootprint={false}
             defaultFootprintEnabled={false}
             allowHtfEma={true}
-            allowedHtfKeys={["15m200"]}
+            allowedHtfKeys={["15m200", "1h200"]}
             htfEnabled={htfEnabled3m}
             onHtfEnabledChange={handleHtfEnabled3mChange}
             levelsEnabled={levelsEnabledHaTop}
