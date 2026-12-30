@@ -706,6 +706,7 @@ export default function Chart({
   /** True while the user's visible range covers the latest bar. When the user
    *  drags left into history we set this to false and stop auto-following. */
   const pinnedToRightRef = useRef(true);
+  const pendingShiftBarsRef = useRef(0);
   /** True after the user manually drags the price-scale axis. Cleared only
    *  when applyDefaultView() runs (explicit reset). While set we skip the
    *  autoScale re-assertion so the user's custom zoom is preserved. */
@@ -1531,7 +1532,15 @@ export default function Chart({
       setTabTitle(lastBar.close);
     }
 
-    if (!tabHiddenRef.current) {
+    if (tabHiddenRef.current) {
+      if (isNewBar && prevLastTime > 0) {
+        pendingShiftBarsRef.current += newBarCount;
+      }
+    } else {
+      const shiftBars = (isNewBar && prevLastTime > 0 ? newBarCount : 0) + pendingShiftBarsRef.current;
+      pendingShiftBarsRef.current = 0;
+      const wasPinned = pinnedToRightRef.current;
+      suppressTimeSyncRef.current = true;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       candleRef.current.setData(series as any);
       // LWC's setData() can silently disable autoScale on the price axis.
@@ -1563,16 +1572,19 @@ export default function Chart({
       updateClosePriceLine();
       scheduleZoneLabelVisibilityUpdate();
 
-      if (chartRef.current && pinnedToRightRef.current && isNewBar && prevLastTime > 0) {
+      if (chartRef.current && wasPinned && shiftBars > 0) {
         const ts = chartRef.current.timeScale();
         const range = ts.getVisibleLogicalRange();
         if (range) {
           ts.setVisibleLogicalRange({
-            from: range.from + newBarCount,
-            to: range.to + newBarCount,
+            from: range.from + shiftBars,
+            to: range.to + shiftBars,
           });
         }
       }
+      requestAnimationFrame(() => {
+        suppressTimeSyncRef.current = false;
+      });
     }
 
     // --- Alert checking (live mode only; suppressed in historical replay) ---
@@ -1674,6 +1686,7 @@ export default function Chart({
 
     suppressTimeSyncRef.current = true;
     pinnedToRightRef.current = true;
+    pendingShiftBarsRef.current = 0;
     // User explicitly reset — clear the manual-adjustment flag so autoScale
     // re-assertions resume on the next data tick.
     priceScaleUserAdjustedRef.current = false;
