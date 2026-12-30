@@ -7,7 +7,18 @@ import TopBar from "../components/TopBar";
 import type { TzOffset, Zones, LineToggles, CustomLevel, CustomLevelColor, LinkedCrosshairId, LinkedCrosshairSync, HtfEmaKey, SessionKey } from "../components/Chart";
 import { fetchZones } from "../lib/zones";
 import { playCandleCloseAlert, playTestChirp, getAudioContext, preloadWestminsterChime } from "../lib/audioAlert";
-import { emptyAlertState, loadAlertState, saveAlertState, speakAlertText } from "../lib/alertStore";
+import {
+  cancelledMacroState,
+  current4hBucket,
+  defaultMacroState,
+  emptyAlertState,
+  loadAlertState,
+  MACRO_TARGETS,
+  saveAlertState,
+  speakAlertText,
+} from "../lib/alertStore";
+import { cleanAndSort, fetchLatestKlines, type Kline } from "../lib/historyStore";
+import { setBackgroundTimeout } from "../lib/workerTimer";
 import type { EmaAlert, PriceAlert, SignalAlert, SignalDirection, AlertState } from "../lib/alertStore";
 import chartConfig from "../../chart.config.json";
 
@@ -612,12 +623,39 @@ export default function Page() {
   }, []);
 
   const cancelAllAlerts = useCallback(() => {
-    const empty = emptyAlertState();
-    setAlertState(empty);
-    saveAlertState(empty);
+    const next: AlertState = {
+      emas: [],
+      prices: [],
+      signals: [],
+      macro: cancelledMacroState(),
+    };
+    setAlertState(next);
+    saveAlertState(next);
   }, []);
 
-  // Global keyboard shortcuts: Alt+R (reset active chart scale), Alt+A (reset all 3 scales), Alt+I (invert all 3 charts), Alt+C (cancel all alerts)
+  const armMacroAlerts = useCallback(() => {
+    setAlertState((prev) => {
+      const next: AlertState = {
+        ...prev,
+        macro: defaultMacroState(),
+      };
+      saveAlertState(next);
+      return next;
+    });
+  }, []);
+
+  const cancelMacroAlerts = useCallback(() => {
+    setAlertState((prev) => {
+      const next: AlertState = {
+        ...prev,
+        macro: cancelledMacroState(),
+      };
+      saveAlertState(next);
+      return next;
+    });
+  }, []);
+
+  // Global keyboard shortcuts: Alt+R (reset active chart scale), Alt+A (reset all 3 scales), Alt+I (invert all 3 charts), Alt+C (cancel all alerts), Alt+M (arm Macro alerts), Alt+F (replay)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
@@ -649,6 +687,9 @@ export default function Page() {
       } else if (e.code === "KeyC") {
         e.preventDefault();
         cancelAllAlerts();
+      } else if (e.code === "KeyM") {
+        e.preventDefault();
+        armMacroAlerts();
       } else if (e.code === "KeyF") {
         e.preventDefault();
         setReplayInput("");
@@ -657,7 +698,7 @@ export default function Page() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cancelAllAlerts, haBottomSyncs, haTopSyncs, mainSyncs, resetAllScales, resetSyncedSiblings, selectedTimeframe, toggleInverseAll]);
+  }, [armMacroAlerts, cancelAllAlerts, haBottomSyncs, haTopSyncs, mainSyncs, resetAllScales, resetSyncedSiblings, selectedTimeframe, toggleInverseAll]);
   const [levelsEnabledMain, setLevelsEnabledMain] = useState(chartConfig.charts.chart1.levels);
   const [levelsEnabledHaTop, setLevelsEnabledHaTop] = useState(chartConfig.charts.chart2.levels);
   const [levelsEnabledHaBottom, setLevelsEnabledHaBottom] = useState(chartConfig.charts.chart3.levels);
@@ -829,7 +870,8 @@ export default function Page() {
   const handleAlertTriggered = useCallback((id: string, speechText: string) => {
     speakAlertText(speechText);
     setAlertState((prev) => {
-      const next = {
+      const next: AlertState = {
+        ...prev,
         emas: prev.emas.filter((a) => a.id !== id),
         prices: prev.prices.filter((a) => a.id !== id),
         signals: prev.signals.filter((s) => s.id !== id),
@@ -838,6 +880,161 @@ export default function Page() {
       return next;
     });
   }, []);
+
+  // Auto-refresh Macro alerts every 4H candle boundary (00, 04, 08, 12, 16, 20 UTC / UTC+8)
+  useEffect(() => {
+    const FOUR_H_MS = 4 * 3600 * 1000;
+    let cancelled = false;
+    let cancelTimer: (() => void) | null = null;
+
+    const check4hRollover = () => {
+      const bucket = current4hBucket();
+      setAlertState((prev) => {
+        if (prev.macro.bucket4h === bucket) return prev;
+        const next: AlertState = { ...prev, macro: defaultMacroState(bucket) };
+        saveAlertState(next);
+        return next;
+      });
+    };
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const now = Date.now();
+      const nextBoundary = (Math.floor(now / FOUR_H_MS) + 1) * FOUR_H_MS + 2_000;
+      cancelTimer = setBackgroundTimeout(() => {
+        check4hRollover();
+        scheduleNext();
+      }, Math.max(1000, nextBoundary - now));
+    };
+
+    scheduleNext();
+    window.addEventListener("focus", check4hRollover);
+    document.addEventListener("visibilitychange", check4hRollover);
+    return () => {
+      cancelled = true;
+      cancelTimer?.();
+      window.removeEventListener("focus", check4hRollover);
+      document.removeEventListener("visibilitychange", check4hRollover);
+    };
+  }, []);
+
+  // Background poll for Macro EMAs (15m 200, 1h 200, 4h 200, 1d 50/200) tested against 5m raw High/Low
+  const macroArmedIdsRef = useRef<string[]>(alertState.macro.armedIds);
+  macroArmedIdsRef.current = alertState.macro.armedIds;
+  const macroCacheRef = useRef<Record<"5m" | "15m" | "1h" | "4h" | "1d", Kline[]>>({
+    "5m": [],
+    "15m": [],
+    "1h": [],
+    "4h": [],
+    "1d": [],
+  });
+
+  useEffect(() => {
+    if (replayTimestampSec !== null) return;
+    let cancelled = false;
+    let cancelTimer: (() => void) | null = null;
+    macroCacheRef.current = { "5m": [], "15m": [], "1h": [], "4h": [], "1d": [] };
+
+    const computeEmaLast = (closes: number[], period: number): number[] => {
+      if (closes.length === 0) return [];
+      const k = 2 / (period + 1);
+      const out: number[] = [closes[0]!];
+      for (let i = 1; i < closes.length; i++) {
+        out.push(closes[i]! * k + out[i - 1]! * (1 - k));
+      }
+      return out;
+    };
+
+    const mergeBars = (tf: "5m" | "15m" | "1h" | "4h" | "1d", bars: Kline[]): { merged: Kline[]; isNewBar: boolean } => {
+      const existing = macroCacheRef.current[tf];
+      const prevLastTime = existing.length > 0 ? existing[existing.length - 1]!.time : 0;
+      const map = new Map<number, Kline>();
+      for (const b of existing) map.set(b.time, b);
+      for (const b of bars) map.set(b.time, b);
+      const merged = cleanAndSort([...map.values()]);
+      macroCacheRef.current[tf] = merged;
+      const liveTime = merged.length > 0 ? merged[merged.length - 1]!.time : 0;
+      return { merged, isNewBar: prevLastTime > 0 && liveTime > prevLastTime };
+    };
+
+    const checkMacroInterval = async (
+      tf: "15m" | "1h" | "4h" | "1d",
+      initial: boolean,
+      live5m: Kline,
+      prev5m: Kline | null,
+    ) => {
+      const armedForTf = MACRO_TARGETS.filter(
+        (t) => t.interval === tf && macroArmedIdsRef.current.includes(t.id),
+      );
+      if (armedForTf.length === 0) return;
+      const limit = initial || macroCacheRef.current[tf].length === 0 ? 300 : 5;
+      const bars = await fetchLatestKlines(tf, limit, symbol);
+      if (cancelled || bars.length === 0) return;
+
+      const { merged } = mergeBars(tf, bars);
+      if (merged.length === 0) return;
+
+      const closes = merged.map((b) => b.close);
+
+      for (const target of armedForTf) {
+        const series = computeEmaLast(closes, target.period);
+        const emaVal = series[series.length - 1];
+        if (emaVal == null) continue;
+        const liveHit = live5m.low <= emaVal && emaVal <= live5m.high;
+        const prevHit = !liveHit && prev5m != null && prev5m.low <= emaVal && emaVal <= prev5m.high;
+        if (liveHit || prevHit) {
+          speakAlertText(target.speechText);
+          setAlertState((prev) => {
+            if (!prev.macro.armedIds.includes(target.id)) return prev;
+            const next: AlertState = {
+              ...prev,
+              macro: {
+                ...prev.macro,
+                armedIds: prev.macro.armedIds.filter((id) => id !== target.id),
+                hitIds: prev.macro.hitIds.includes(target.id)
+                  ? prev.macro.hitIds
+                  : [...prev.macro.hitIds, target.id],
+              },
+            };
+            saveAlertState(next);
+            return next;
+          });
+        }
+      }
+    };
+
+    const pollOnce = async (initial: boolean) => {
+      if (cancelled || macroArmedIdsRef.current.length === 0) return;
+      const bars5m = await fetchLatestKlines("5m", 5, symbol).catch(() => []);
+      if (cancelled || bars5m.length === 0) return;
+      const { merged: merged5m, isNewBar: isNew5m } = mergeBars("5m", bars5m);
+      if (merged5m.length === 0) return;
+      const live5m = merged5m[merged5m.length - 1]!;
+      const prev5m = isNew5m && merged5m.length >= 2 ? merged5m[merged5m.length - 2]! : null;
+
+      await Promise.all([
+        checkMacroInterval("15m", initial, live5m, prev5m).catch(() => {}),
+        checkMacroInterval("1h", initial, live5m, prev5m).catch(() => {}),
+        checkMacroInterval("4h", initial, live5m, prev5m).catch(() => {}),
+        checkMacroInterval("1d", initial, live5m, prev5m).catch(() => {}),
+      ]);
+    };
+
+    void pollOnce(true);
+    const schedule = () => {
+      if (cancelled) return;
+      cancelTimer = setBackgroundTimeout(async () => {
+        await pollOnce(false);
+        schedule();
+      }, 3000);
+    };
+    schedule();
+
+    return () => {
+      cancelled = true;
+      cancelTimer?.();
+    };
+  }, [symbol, replayTimestampSec]);
   const [zones, setZones] = useState<Zones | null>(null);
   const [toggles, setToggles] = useState<LineToggles>(DEFAULT_TOGGLES);
   // Standalone session 4H toggle (not saved in localStorage or server settings)
@@ -1355,6 +1552,23 @@ export default function Page() {
         priceValue,
         onCancel,
       })),
+    ...(alertState.macro.cancelled
+      ? []
+      : [
+          {
+            id: "macro-wall",
+            label: `MACRO (${alertState.macro.armedIds.length})`,
+            hitText:
+              alertState.macro.hitIds.length > 0
+                ? alertState.macro.hitIds
+                    .map((id) => MACRO_TARGETS.find((t) => t.id === id)?.label ?? id)
+                    .map((lbl) => `${lbl} HIT`)
+                    .join(" · ")
+                : undefined,
+            tone: "macro" as const,
+            onCancel: cancelMacroAlerts,
+          },
+        ]),
     ...alertState.signals
       .map((s) => ({
         id: s.id,
@@ -1537,6 +1751,11 @@ export default function Page() {
             defaultFootprintEnabled={false}
             allowLevelToggle={false}
             allowHtfEma={true}
+            allowedHtfKeys={[
+              "15m200",
+              "1h200",
+              // "4h200", // Hidden for now — uncomment to show 4h 200 EMA toggle on 5m
+            ]}
             htfEnabled={htfEnabled}
             onHtfEnabledChange={handleHtfEnabledChange}
             levelsEnabled={levelsEnabledMain}

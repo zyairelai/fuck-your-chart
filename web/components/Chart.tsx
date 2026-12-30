@@ -560,7 +560,8 @@ interface Props {
     label: string;
     priceText?: string;
     priceValue?: number;
-    tone?: "long" | "short";
+    hitText?: string;
+    tone?: "long" | "short" | "macro";
     onCancel: () => void;
   }[];
   /** Invert price scale (turn chart upside down, like TradingView Alt+I). */
@@ -3049,6 +3050,9 @@ export default function Chart({
                       {" "}
                       {item.priceText}
                     </span>
+                  )}
+                  {item.hitText && (
+                    <span className="active-alert-hit"> {item.hitText}</span>
                   )}
                 </span>
               </div>

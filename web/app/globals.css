@@ -926,8 +926,14 @@ body {
 }
 
 .active-alert-item.tone-short,
-.active-alert-price-below {
+.active-alert-price-below,
+.active-alert-hit {
   color: #ff5252;
+}
+
+.active-alert-item.tone-macro {
+  color: #d1d4dc;
+  font-weight: 500;
 }
 
 .active-alert-remove {

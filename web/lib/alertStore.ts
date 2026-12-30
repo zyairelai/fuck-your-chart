@@ -31,12 +31,36 @@ export interface SignalAlert {
   speechText: string;
 }
 
+export interface MacroTarget {
+  id: string;
+  interval: "15m" | "1h" | "4h" | "1d";
+  period: 50 | 200;
+  label: string;
+  speechText: string;
+}
+
+export const MACRO_TARGETS: MacroTarget[] = [
+  { id: "15m-200", interval: "15m", period: 200, label: "15m 200 EMA", speechText: "15 minute touching 200 E. M. A." },
+  { id: "1h-200", interval: "1h", period: 200, label: "1h 200 EMA", speechText: "1 hour touching 200 E. M. A." },
+  { id: "4h-200", interval: "4h", period: 200, label: "4h 200 EMA", speechText: "4 hour touching 200 E. M. A." },
+  { id: "1d-50", interval: "1d", period: 50, label: "1d 50 EMA", speechText: "1 day touching 50 E. M. A." },
+  { id: "1d-200", interval: "1d", period: 200, label: "1d 200 EMA", speechText: "1 day touching 200 E. M. A." },
+];
+
+export interface MacroAlertState {
+  bucket4h: number;
+  armedIds: string[];
+  hitIds: string[];
+  cancelled: boolean;
+}
+
 export type ChartAlert = EmaAlert | PriceAlert | SignalAlert;
 
 export interface AlertState {
   emas: EmaAlert[];
   prices: PriceAlert[];
   signals: SignalAlert[];
+  macro: MacroAlertState;
 }
 
 const STORAGE_KEY = "fuck-your-chart:alerts:v1";
@@ -45,8 +69,30 @@ function utcDateKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function current4hBucket(): number {
+  return Math.floor(Date.now() / (4 * 3600 * 1000));
+}
+
+export function defaultMacroState(bucket4h = current4hBucket()): MacroAlertState {
+  return {
+    bucket4h,
+    armedIds: MACRO_TARGETS.map((t) => t.id),
+    hitIds: [],
+    cancelled: false,
+  };
+}
+
+export function cancelledMacroState(bucket4h = current4hBucket()): MacroAlertState {
+  return {
+    bucket4h,
+    armedIds: [],
+    hitIds: [],
+    cancelled: true,
+  };
+}
+
 export function emptyAlertState(): AlertState {
-  return { emas: [], prices: [], signals: [] };
+  return { emas: [], prices: [], signals: [], macro: defaultMacroState() };
 }
 
 export function loadAlertState(): AlertState {
@@ -54,15 +100,27 @@ export function loadAlertState(): AlertState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptyAlertState();
-    const parsed = JSON.parse(raw) as AlertState & { utcDate?: string };
+    const parsed = JSON.parse(raw) as Partial<AlertState> & { utcDate?: string };
     if (parsed.utcDate && parsed.utcDate !== utcDateKey()) {
       window.localStorage.removeItem(STORAGE_KEY);
       return emptyAlertState();
     }
+    const bucket = current4hBucket();
+    const savedMacro = parsed.macro;
+    const macro: MacroAlertState =
+      savedMacro && savedMacro.bucket4h === bucket
+        ? {
+            bucket4h: bucket,
+            armedIds: Array.isArray(savedMacro.armedIds) ? savedMacro.armedIds : [],
+            hitIds: Array.isArray(savedMacro.hitIds) ? savedMacro.hitIds : [],
+            cancelled: Boolean(savedMacro.cancelled),
+          }
+        : defaultMacroState(bucket);
     return {
       emas: Array.isArray(parsed.emas) ? parsed.emas : [],
       prices: Array.isArray(parsed.prices) ? parsed.prices : [],
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
+      macro,
     };
   } catch {
     return emptyAlertState();
