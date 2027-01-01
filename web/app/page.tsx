@@ -565,6 +565,13 @@ export default function Page() {
     setReplayUtcDate(null);
   }, []);
 
+  const jumpReplayToTimestamp = useCallback((timestampSec: number) => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const clamped = Math.min(timestampSec, nowSec);
+    setReplayTimestampSec(clamped);
+    setReplayUtcDate(new Date(clamped * 1000).toISOString().slice(0, 10));
+  }, []);
+
   const stepReplay = useCallback((deltaSec: number) => {
     setReplayTimestampSec((prev) => {
       if (prev === null) return null;
@@ -1805,6 +1812,7 @@ export default function Page() {
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
             onExitReplay={exitReplayMode}
+            onJumpReplayTimestamp={jumpReplayToTimestamp}
             hoverPriceScaleLabels={Boolean(chartConfig.defaultLayout.hoverPriceScaleLabels)}
           />
           {renderReplayStepper(rawInterval)}
@@ -1906,6 +1914,7 @@ export default function Page() {
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
             onExitReplay={exitReplayMode}
+            onJumpReplayTimestamp={jumpReplayToTimestamp}
             hoverPriceScaleLabels={Boolean(chartConfig.defaultLayout.hoverPriceScaleLabels)}
           />
           {renderReplayStepper(topHaInterval)}
@@ -2003,6 +2012,7 @@ export default function Page() {
             onClosedEmasUpdate={handleClosedEmasUpdate}
             replayTimestampSec={replayTimestampSec}
             onExitReplay={exitReplayMode}
+            onJumpReplayTimestamp={jumpReplayToTimestamp}
             hoverPriceScaleLabels={Boolean(chartConfig.defaultLayout.hoverPriceScaleLabels)}
           />
           {renderReplayStepper(haBottomInterval)}

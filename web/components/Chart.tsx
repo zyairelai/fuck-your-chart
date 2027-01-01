@@ -583,6 +583,8 @@ interface Props {
   replayTimestampSec?: number | null;
   /** Called when "Exit Playback Mode" is clicked in the right-click menu. */
   onExitReplay?: () => void;
+  /** Called in playback mode when double-clicking a candle to jump replay time to that candle. */
+  onJumpReplayTimestamp?: (timestampSec: number) => void;
   /** When true, price-level axis labels only show while hovering the right price scale. */
   hoverPriceScaleLabels?: boolean;
 }
@@ -646,6 +648,7 @@ export default function Chart({
   onClosedEmasUpdate,
   replayTimestampSec = null,
   onExitReplay,
+  onJumpReplayTimestamp,
   hoverPriceScaleLabels = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -660,6 +663,8 @@ export default function Chart({
   replayTimestampSecRef.current = replayTimestampSec;
   const onExitReplayRef = useRef(onExitReplay);
   onExitReplayRef.current = onExitReplay;
+  const onJumpReplayTimestampRef = useRef(onJumpReplayTimestamp);
+  onJumpReplayTimestampRef.current = onJumpReplayTimestamp;
   const onChartDoubleClickRef = useRef(onChartDoubleClick);
   onChartDoubleClickRef.current = onChartDoubleClick;
   const isMaximizedRef = useRef(isMaximized);
@@ -2192,6 +2197,33 @@ export default function Chart({
           console.error("[clipboard] could not copy chart level:", err);
         }
         return;
+      }
+
+      // In playback mode: double-clicking on a candle (within its High-Low) jumps replay to that candle
+      if (replayTimestampSecRef.current != null && onJumpReplayTimestampRef.current && series && el) {
+        const rect = el.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        const clickY = e.clientY - rect.top;
+        const logical = chart.timeScale().coordinateToLogical(clickX);
+        const bars = displayCacheRef.current;
+        if (logical != null && bars.length > 0) {
+          const idx = Math.round(logical);
+          if (idx >= 0 && idx < bars.length && Math.abs(logical - idx) <= 0.6) {
+            const bar = bars[idx]!;
+            const highY = series.priceToCoordinate(bar.high);
+            const lowY = series.priceToCoordinate(bar.low);
+            if (highY != null && lowY != null) {
+              const minY = Math.min(highY, lowY) - 4;
+              const maxY = Math.max(highY, lowY) + 4;
+              if (clickY >= minY && clickY <= maxY) {
+                e.preventDefault();
+                e.stopPropagation();
+                onJumpReplayTimestampRef.current(bar.time);
+                return;
+              }
+            }
+          }
+        }
       }
 
       // Double-clicked on black / empty space:
